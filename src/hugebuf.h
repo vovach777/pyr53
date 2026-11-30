@@ -3,6 +3,10 @@
 // avoiding thousands of 4 KiB minor page faults on cold CLI runs without requiring env vars.
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #ifdef __linux__
@@ -13,6 +17,32 @@
 #endif
 
 namespace pyr53 {
+
+// std::allocator that default-initializes instead of value-initializing: vector<T, DefaultInitAlloc<T>>::resize(n)
+// leaves trivial T (int16_t, uint8_t, ...) uninitialized, i.e. no zero-fill pass over scratch buffers the codec
+// overwrites anyway. C++17 (allocator_traits picks up construct()); construct(p, args...) still forwards.
+template <typename T, typename A = std::allocator<T>>
+class DefaultInitAlloc : public A {
+    using Traits = std::allocator_traits<A>;
+public:
+    template <typename U> struct rebind {
+        using other = DefaultInitAlloc<U, typename Traits::template rebind_alloc<U>>;
+    };
+    using A::A;
+    DefaultInitAlloc() = default;
+    template <typename U, typename B> DefaultInitAlloc(const DefaultInitAlloc<U, B>& o) noexcept : A(o) {}
+
+    template <typename U>
+    void construct(U* p) noexcept(std::is_nothrow_default_constructible<U>::value) {
+        ::new (static_cast<void*>(p)) U;
+    }
+    template <typename U, typename... Args>
+    void construct(U* p, Args&&... args) {
+        Traits::construct(static_cast<A&>(*this), p, std::forward<Args>(args)...);
+    }
+};
+
+template <typename T> using UninitVector = std::vector<T, DefaultInitAlloc<T>>;
 
 template <typename T>
 class HugeBuf {
@@ -66,7 +96,7 @@ private:
     }
     void* raw_ = nullptr;
     size_t raw_len_ = 0;
-    std::vector<T> vec_;
+    UninitVector<T> vec_;   // fallback (< 2 MiB, non-Linux, mmap failure): no zero-fill
     T* ptr_ = nullptr;
     size_t sz_ = 0;
     size_t cap_ = 0;
