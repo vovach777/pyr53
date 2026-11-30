@@ -172,7 +172,12 @@ if (pyr53::parse_header(bitstream.data(), bitstream.size(), hdr)) {
     uint32_t tw = 0, th = 0;
     pyr53::decode_tile(bitstream.data(), bitstream.size(), hdr, /*tile_idx=*/0, tile_rgb, tw, th);
 }
+
+// Optional: release calling thread's cached scratch arena back to the OS
+pyr53::release_thread_workspace();
 ```
+
+See **[`docs/API.md`](docs/API.md)** for full C++17 library documentation (CMake integration, `decode_into()`, Gray8, thread-safety, and the `thread_local` `RawArena` memory model).
 
 ---
 

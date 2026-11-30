@@ -1018,7 +1018,24 @@ struct TileWorkspace {
             dw.z = nullptr; dw.kc = nullptr; dw.qcls = nullptr;
         }
     }
+
+    void release() noexcept {
+        arena.release();
+        p[0] = p[1] = p[2] = nullptr;
+        dw.pc.reset();
+        for (int k = 0; k < 3; ++k) { dw.pc.m[k] = nullptr; dw.pc.tmp[k] = nullptr; }
+        dw.kcp = nullptr; dw.z = nullptr; dw.kc = nullptr; dw.qcls = nullptr;
+        std::vector<int16_t>().swap(l1);
+        std::vector<uint8_t>().swap(tmp);
+        std::vector<uint32_t>().swap(dw.ex);
+        std::vector<unsigned>().swap(dw.cnt);
+    }
 };
+
+static TileWorkspace& tls_workspace() {
+    thread_local TileWorkspace ws;
+    return ws;
+}
 
 static void encode_tile(const uint8_t* pixels, uint32_t imgW, uint32_t x0, uint32_t y0,
                         int tw, int th, int channels, Out& o, TileWorkspace& ws, Timing* tm, bool strong) {
@@ -1135,7 +1152,7 @@ std::vector<uint8_t> encode(const uint8_t* pixels, uint32_t width, uint32_t heig
     put_u32(o.b.data() + 8, height);
     put_u16(o.b.data() + 12, tile_size);
 
-    thread_local TileWorkspace ws;
+    TileWorkspace& ws = tls_workspace();
     if (tile_size == 0) {
         encode_tile(pixels, width, 0, 0, int(width), int(height), channels, o, ws, timing, strong);
         return o.b;
@@ -1172,7 +1189,7 @@ void decode_into(const uint8_t* data, size_t size, uint8_t* out, size_t out_cap,
     if (!out || out_cap < need) throw std::runtime_error("pyr53: output buffer too small");
     if (timing) { timing->xform_s = 0.0; timing->entropy_s = 0.0; }
     width = hdr.width; height = hdr.height;
-    thread_local TileWorkspace ws;
+    TileWorkspace& ws = tls_workspace();
 
     if (hdr.tile_size == 0) {
         In in{data + hdr.payload_offset, data + size};
@@ -1209,7 +1226,7 @@ bool decode_tile(const uint8_t* data, size_t size, const Header& hdr, uint32_t t
                  std::vector<uint8_t>& out, uint32_t& tw, uint32_t& th) {
     const uint32_t ntiles = hdr.nx * hdr.ny;
     if (!data || tile_idx >= ntiles) return false;
-    thread_local TileWorkspace ws;
+    TileWorkspace& ws = tls_workspace();
     if (hdr.tile_size == 0) {
         tw = hdr.width; th = hdr.height;
         out.resize(size_t(tw) * th * hdr.channels);
@@ -1229,6 +1246,10 @@ bool decode_tile(const uint8_t* data, size_t size, const Header& hdr, uint32_t t
     In in{data + off, data + off + tlen};
     decode_tile_into(in, out.data(), tw, 0, 0, int(tw), int(th), hdr.channels, ws, nullptr);
     return true;
+}
+
+void release_thread_workspace() noexcept {
+    tls_workspace().release();
 }
 
 } // namespace pyr53

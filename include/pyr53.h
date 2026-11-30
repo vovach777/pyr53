@@ -55,4 +55,8 @@ std::vector<uint8_t> decode(const uint8_t* data, size_t size,
 bool decode_tile(const uint8_t* data, size_t size, const Header& hdr, uint32_t tile_idx,
                  std::vector<uint8_t>& out, uint32_t& tw, uint32_t& th);
 
+// Release the calling thread's cached scratch arena back to the OS.
+// Optional: useful for long-lived worker threads after processing an unusually large image.
+void release_thread_workspace() noexcept;
+
 } // namespace pyr53

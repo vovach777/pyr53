@@ -89,6 +89,21 @@ int main() {
         }
       }
     }
+    // Verify release_thread_workspace() safely frees and reallocates on subsequent calls
+    pyr53::release_thread_workspace();
+    {
+        auto px = make_pattern(257, 131, 3, 1);
+        auto enc = pyr53::encode(px.data(), 257, 131, 128, nullptr, true, 3);
+        pyr53::release_thread_workspace();
+        uint32_t dw = 0, dh = 0;
+        auto dec = pyr53::decode(enc.data(), enc.size(), dw, dh);
+        if (dw != 257 || dh != 131 || dec != px) {
+            fprintf(stderr, "FAIL post-release roundtrip\n");
+            return 1;
+        }
+        pyr53::release_thread_workspace();
+        ++checks;
+    }
     printf("ALL %d ROUNDTRIP + TILE RANDOM-ACCESS CHECKS PASSED!\n", checks);
     return 0;
 }

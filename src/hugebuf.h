@@ -79,10 +79,7 @@ public:
     uint8_t* data() { return base_; }
     size_t capacity() const { return cap_; }
 
-private:
-    enum class Kind { None, Mmap, WinVirtual, CppAligned };
-
-    void release() {
+    void release() noexcept {
         if (!raw_) return;
         if (kind_ == Kind::Mmap) {
 #if defined(__linux__) || defined(__APPLE__)
@@ -101,6 +98,9 @@ private:
         cap_ = 0;
         kind_ = Kind::None;
     }
+
+private:
+    enum class Kind { None, Mmap, WinVirtual, CppAligned };
 
     void* raw_ = nullptr;
     size_t raw_len_ = 0;
