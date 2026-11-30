@@ -63,11 +63,12 @@ static bool save_ppm(const char* path, uint32_t W, uint32_t H, const uint8_t* rg
 static void usage() {
     fprintf(stderr,
         "Usage:\n"
-        "  pyr53 enc [-t TILE_SIZE] input.ppm output.p53\n"
+        "  pyr53 enc [-t TILE_SIZE] [-s] input.ppm output.p53\n"
         "  pyr53 dec input.p53 output.ppm\n"
-        "  pyr53 bench [-t TILE_SIZE] [-r REPS] file1.ppm [file2.ppm ...]\n"
+        "  pyr53 bench [-t TILE_SIZE] [-s] [-r REPS] file1.ppm [file2.ppm ...]\n"
         "Options:\n"
         "  -t N   Tile size (0 = whole image, no tile index [default]; e.g. 512, 1024)\n"
+        "  -s     Strong compression mode (FSE tableLog <= 12; 100%% .p53 v1 compatible)\n"
         "  -r N   Benchmark repetitions per image (default 5, best-of-N)\n");
 }
 
@@ -76,10 +77,12 @@ int main(int argc, char** argv) {
     std::string cmd = argv[1];
     uint16_t tile_size = 0;
     int reps = 5;
+    bool strong = false;
     std::vector<const char*> args;
     for (int i = 2; i < argc; ++i) {
         if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) { tile_size = uint16_t(atoi(argv[++i])); }
         else if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) { reps = std::max(1, atoi(argv[++i])); }
+        else if (strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--strong") == 0) { strong = true; }
         else args.push_back(argv[i]);
     }
 
@@ -92,13 +95,13 @@ int main(int argc, char** argv) {
         pyr53::MmapFile mf;
         const uint8_t* px = nullptr;
         if (mf.open_ro(args[0]) && parse_ppm_buf(mf.data(), mf.size(), W, H, px)) {
-            out = pyr53::encode(px, W, H, tile_size, &tm);
+            out = pyr53::encode(px, W, H, tile_size, &tm, strong);
         } else
 #endif
         {
             std::vector<uint8_t> rgb;
             if (!load_ppm(args[0], W, H, rgb)) { fprintf(stderr, "Failed to read PPM: %s\n", args[0]); return 1; }
-            out = pyr53::encode(rgb.data(), W, H, tile_size, &tm);
+            out = pyr53::encode(rgb.data(), W, H, tile_size, &tm, strong);
         }
         FILE* f = fopen(args[1], "wb");
         if (!f || fwrite(out.data(), 1, out.size(), f) != out.size()) { fprintf(stderr, "Failed to write: %s\n", args[1]); return 1; }
@@ -152,7 +155,7 @@ int main(int argc, char** argv) {
             std::vector<uint8_t> enc, dec; uint32_t dw = 0, dh = 0;
             for (int r = 0; r < reps; ++r) {
                 pyr53::Timing te, td;
-                enc = pyr53::encode(rgb.data(), W, H, tile_size, &te);
+                enc = pyr53::encode(rgb.data(), W, H, tile_size, &te, strong);
                 dec = pyr53::decode(enc.data(), enc.size(), dw, dh, &td);
                 exf = std::min(exf, te.xform_s); een = std::min(een, te.entropy_s);
                 dxf = std::min(dxf, td.xform_s); den = std::min(den, td.entropy_s);

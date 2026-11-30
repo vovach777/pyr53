@@ -5,10 +5,11 @@
 | Codec (CLIC 2020 train 59, 1 thread) | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
 | PNG (as distributed) | 185,624,592 | 11.611 | 0.00% | +35.93% | — | — | original |
-| **`pyr53` (`-t 0`, whole, default)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **71.1** | **109.2** | CLI |
-| **`pyr53` (`-t 0`, whole, in-memory)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **95.9** | **151.1** | in-memory |
-| **`pyr53` (`-t 1024`, tiled)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **72.7** | **111.6** | CLI |
-| **`pyr53` (`-t 1024`, tiled, in-memory)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **93.0** | **141.5** | in-memory |
+| **`pyr53` (`-t 0`, whole, default)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **70.7** | **101.3** | CLI |
+| **`pyr53` (`-t 0`, whole, in-memory)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **92.7** | **136.0** | in-memory |
+| **`pyr53` (`-s -t 0`, strong)** | **133,681,612** | **8.362** | **−27.98%** | **−2.11%** | **68.3** | **88.5** | CLI |
+| **`pyr53` (`-s -t 0`, strong, in-memory)** | **133,681,612** | **8.362** | **−27.98%** | **−2.11%** | **87.5** | **107.8** | in-memory |
+| **`pyr53` (`-t 1024`, tiled)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **73.2** | **107.2** | CLI |
 | OpenJPEG 2.5.0 (J2K 5/3) | 136,560,104 | 8.542 | −26.43% | 0.00% | 3.05 | 3.60 | CLI |
 | PALIC-2 (`.pln`, 288×288) | 136,578,873 | 8.543 | −26.42% | +0.01% | 67.6 | 84.4 | CLI |
 | HALIC 0.7.2 *(closed-source binary)* | 136,999,031 | 8.569 | −26.20% | +0.32% | 76.3 | 43.7 | CLI |
@@ -54,9 +55,10 @@ make && make test
 | Codec | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
 | PNG (as distributed) | 43,869,921 | 12.077 | 0.00% | +32.61% | — | — | original |
-| **`pyr53` (`-t 0`, default)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **69.0** | **108.7** | CLI |
-| **`pyr53` (`-t 0`, in-memory)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **96.0** | **151.9** | in-memory |
-| **`pyr53` (`-t 1024`, tiled)** | **32,744,692** | **9.015** | **−25.36%** | **−1.02%** | **72.3** | **112.0** | CLI |
+| **`pyr53` (`-t 0`, default)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **73.3** | **108.8** | CLI |
+| **`pyr53` (`-t 0`, in-memory)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **92.3** | **136.8** | in-memory |
+| **`pyr53` (`-s -t 0`, strong)** | **32,537,004** | **8.957** | **−25.83%** | **−1.65%** | **69.6** | **89.5** | CLI |
+| **`pyr53` (`-t 1024`, tiled)** | **32,744,692** | **9.015** | **−25.36%** | **−1.02%** | **73.8** | **108.2** | CLI |
 | WebP 1.2.4 (`-lossless`) | 32,802,254 | 9.030 | −25.23% | −0.85% | 1.66 | 35.0 | CLI |
 | HALIC 0.7.2 *(closed-source binary)* | 33,002,961 | 9.086 | −24.77% | −0.24% | 75.3 | 43.6 | CLI |
 | PALIC-2 (`.pln`, 288×288) | 33,020,599 | 9.091 | −24.73% | −0.19% | 65.8 | 77.7 | CLI |
@@ -133,19 +135,20 @@ make clean
 make OPT="-O3 -DPYR53_SCALAR_ONLY" test
 ```
 
-`test_roundtrip` runs **168 automated checks** across odd/edge dimensions (`1×1`, `2×1`, `5×3`, `17×17`, `33×17`, `60×59`, `128×128`, `256×128`, `200×5`, `5×200`, `701×333`, `1001×776`), flat / gradient / high-entropy noise patterns, `tile_size = 0, 288, 512, 1024`, and `decode_tile()` random-access verification.
+`test_roundtrip` runs **336 automated checks** across odd/edge dimensions (`1×1`, `2×1`, `5×3`, `17×17`, `33×17`, `60×59`, `128×128`, `256×128`, `200×5`, `5×200`, `701×333`, `1001×776`), flat / gradient / high-entropy noise patterns, `tile_size = 0, 288, 512, 1024`, and `decode_tile()` random-access verification.
 
 ---
 
 ## CLI Reference
 
 ```sh
-pyr53 enc [-t TILE_SIZE] input.ppm output.p53
+pyr53 enc [-t TILE_SIZE] [-s] input.ppm output.p53
 pyr53 dec input.p53 output.ppm
-pyr53 bench [-t TILE_SIZE] [-r REPS] file1.ppm [file2.ppm ...]
+pyr53 bench [-t TILE_SIZE] [-s] [-r REPS] file1.ppm [file2.ppm ...]
 ```
 
 - `-t N`: tile size in pixels (`0` = whole image with no tile index [default]; e.g. `-t 1024` adds only `+0.12%` size while enabling O(1) tile indexing and faster CLI decode via cache locality).
+- `-s`, `--strong`: strong compression mode (raises detail FSE `tableLog` cap from `10` to `12`; saves `~0.44–0.52%` with zero `.p53` v1 format or decoder changes).
 - `-r N`: benchmark repetitions per image (default `5`, reports best-of-N).
 
 ---

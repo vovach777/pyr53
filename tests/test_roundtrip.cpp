@@ -40,7 +40,8 @@ int main() {
         for (int mode = 0; mode < 3; ++mode) {
             auto rgb = make_pattern(s.w, s.h, mode);
             for (uint16_t ts : tiles) {
-                auto enc = pyr53::encode(rgb.data(), s.w, s.h, ts);
+              for (bool strong : {false, true}) {
+                auto enc = pyr53::encode(rgb.data(), s.w, s.h, ts, nullptr, strong);
                 pyr53::Header hdr;
                 if (!pyr53::parse_header(enc.data(), enc.size(), hdr)) {
                     fprintf(stderr, "FAIL parse_header %ux%u mode=%d ts=%u\n", s.w, s.h, mode, ts);
@@ -75,6 +76,7 @@ int main() {
                     }
                 }
                 ++checks;
+              }
             }
         }
     }

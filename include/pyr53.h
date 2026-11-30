@@ -33,9 +33,11 @@ struct Timing {
 // Parse header and (if tiled) the uint32 tile index. Returns false on invalid/truncated data.
 bool parse_header(const uint8_t* data, size_t size, Header& out);
 
-// Lossless RGB8 encode. tile_size == 0 encodes whole image as a single tile with no index.
+// Lossless RGB8 encode.
+//   tile_size == 0 encodes whole image as a single tile with no index.
+//   strong == true enables higher FSE tableLog (up to 12 vs 10) for ~0.4-0.5% smaller files (.p53 v1 compatible).
 std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
-                            uint16_t tile_size = 0, Timing* timing = nullptr);
+                            uint16_t tile_size = 0, Timing* timing = nullptr, bool strong = false);
 
 // Lossless RGB8 decode into caller-provided buffer (must hold width*height*3 bytes).
 // Throws std::runtime_error on malformed input or insufficient capacity.

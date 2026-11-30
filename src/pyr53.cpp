@@ -562,7 +562,8 @@ struct ParCache {
     int W = 0, H = 0, pi = -1;
     size_t pg = 0;
     int pw = 0, ph = 0;
-    std::vector<int16_t> m[3], tmp[3];
+    int16_t* m[3] = {};
+    int16_t* tmp[3] = {};
 
     void reset() { pi = -1; }
     void ensure(const int16_t* P, int W_, int H_, int pi_, const std::vector<BandIP>& bs, size_t pg_) {
@@ -572,15 +573,14 @@ struct ParCache {
         pw = std::max({b0.w, b1.w, b2.w});
         ph = std::max({b0.h, b1.h, b2.h});
         const size_t sz = size_t(ph) * pw;
-        for (int k = 0; k < 3; ++k) m[k].resize(sz + 32);
         const int minw = std::min({b0.w, b1.w, b2.w});
         for (int y = 0; y < ph; ++y) {
             const int16_t* r0 = brow(P, W, b0, std::min(y, b0.h - 1));
             const int16_t* r1 = brow(P, W, b1, std::min(y, b1.h - 1));
             const int16_t* r2 = brow(P, W, b2, std::min(y, b2.h - 1));
-            int16_t* d0 = m[0].data() + size_t(y) * pw;
-            int16_t* d1 = m[1].data() + size_t(y) * pw;
-            int16_t* d2 = m[2].data() + size_t(y) * pw;
+            int16_t* d0 = m[0] + size_t(y) * pw;
+            int16_t* d1 = m[1] + size_t(y) * pw;
+            int16_t* d2 = m[2] + size_t(y) * pw;
             int x = 0;
 #ifdef PYR53_HAS_AVX2
             const __m256i cap = _mm256_set1_epi16(2047), k2 = _mm256_set1_epi16(2);
@@ -606,12 +606,12 @@ struct ParCache {
         }
         // 3x3 cross smoothing on parent maps
         for (int k = 0; k < 3; ++k) {
-            tmp[k].resize(sz + 32);
+            
             for (int y = 0; y < ph; ++y) {
-                const int16_t* u = m[k].data() + size_t(std::max(0, y - 1)) * pw;
-                const int16_t* c = m[k].data() + size_t(y) * pw;
-                const int16_t* d = m[k].data() + size_t(std::min(ph - 1, y + 1)) * pw;
-                int16_t* o = tmp[k].data() + size_t(y) * pw;
+                const int16_t* u = m[k] + size_t(std::max(0, y - 1)) * pw;
+                const int16_t* c = m[k] + size_t(y) * pw;
+                const int16_t* d = m[k] + size_t(std::min(ph - 1, y + 1)) * pw;
+                int16_t* o = tmp[k] + size_t(y) * pw;
                 o[0] = int16_t((5 * c[0] + u[0] + d[0] + c[pw > 1 ? 1 : 0] + 4) >> 3);
                 int x = 1;
 #ifdef PYR53_HAS_AVX2
@@ -630,7 +630,7 @@ struct ParCache {
                 for (; x < pw; ++x)
                     o[x] = int16_t((4 * c[x] + u[x] + d[x] + c[x - 1] + c[std::min(pw - 1, x + 1)] + 4) >> 3);
             }
-            m[k].swap(tmp[k]);
+            std::swap(m[k], tmp[k]);
         }
     }
 };
@@ -661,32 +661,33 @@ static inline int detail_nc(size_t n) { return n < 4096 ? 4 : (n < 16384 ? 6 : k
 
 static void fill_par_kc(ParCache& pc, const int16_t* P, int W, int H, int pi,
                         const std::vector<BandIP>& bs, size_t bi, int nc,
-                        std::vector<uint8_t>& kcp, int& pw_out, int& ph_out) {
+                        uint8_t* kcp, int& pw_out, int& ph_out) {
     const int ori = int((bi - 1) % 3);
     const size_t grp = bi - size_t(ori);
     const int nt = nc - 1;
     if (grp < 4) {
         pw_out = (bs[bi].w + 1) >> 1; ph_out = (bs[bi].h + 1) >> 1;
-        kcp.assign(size_t(pw_out) * ph_out + 32, 0);
+        memset(kcp, 0, size_t(pw_out) * ph_out + 32);
         return;
     }
     pc.ensure(P, W, H, pi, bs, grp - 3);
     pw_out = pc.pw; ph_out = pc.ph;
     const size_t n = size_t(pw_out) * ph_out;
-    kcp.resize(n + 32);
-    const int16_t* src = pc.m[ori].data();
+    const int16_t* src = pc.m[ori];
     size_t i = 0;
 #ifdef PYR53_HAS_AVX2
     for (; i + 16 <= n; i += 16)
-        _mm_storeu_si128((__m128i*)(kcp.data() + i), act16_to_cls_avx2(_mm256_loadu_si256((const __m256i*)(src + i)), nt));
+        _mm_storeu_si128((__m128i*)(kcp + i), act16_to_cls_avx2(_mm256_loadu_si256((const __m256i*)(src + i)), nt));
 #endif
     for (; i < n; ++i) kcp[i] = act1_to_cls(src[i], nt);
 }
 
 struct DetailWork {
     ParCache pc;
-    HugeBuf<uint16_t> z;
-    std::vector<uint8_t> kc, kcp, qcls;
+    uint16_t* z = nullptr;
+    uint8_t* kc = nullptr;
+    uint8_t* kcp = nullptr;
+    uint8_t* qcls = nullptr;
     std::vector<uint32_t> ex;
     std::vector<unsigned> cnt;
     std::vector<FSE_CTable> ct;
@@ -695,35 +696,34 @@ struct DetailWork {
 };
 
 static void enc_detail(Out& o, const int16_t* P, int pi, int W, int H,
-                       const std::vector<BandIP>& bs, size_t bi, DetailWork& dw, std::vector<uint8_t>& t) {
+                       const std::vector<BandIP>& bs, size_t bi, DetailWork& dw, std::vector<uint8_t>& t, bool strong) {
     const BandIP& b = bs[bi];
     const int w = b.w, h = b.h;
     const size_t n = size_t(w) * h;
     const int nc = detail_nc(n);
     if (n < 4) {
-        dw.z.resize(n); size_t k = 0;
+        size_t k = 0;
         for (int y = 0; y < h; ++y) { const int16_t* r = brow(P, W, b, y); for (int x = 0; x < w; ++x) dw.z[k++] = zz16(r[x]); }
-        o.u8(0); o.raw(dw.z.data(), n * 2); return;
+        o.u8(0); o.raw(dw.z, n * 2); return;
     }
     int pw = 0, ph = 0;
     fill_par_kc(dw.pc, P, W, H, pi, bs, bi, nc, dw.kcp, pw, ph);
-    dw.z.resize(n); dw.ex.clear();
+    dw.ex.clear();
     dw.cnt.assign(size_t(nc) * 1024, 0);
     unsigned nk[16] = {0}, mx[16] = {0};
     const bool even_w = (w & 1) == 0;
     const size_t nq_even = even_w ? (size_t(w >> 1) * size_t(h >> 1)) : 0;
-    if (even_w) dw.qcls.resize(nq_even);
-    else dw.kc.resize(n + 32);
+    (void)nq_even;
 
     size_t k = 0, qi = 0;
-    uint16_t* __restrict zp = dw.z.data();
+    uint16_t* __restrict zp = dw.z;
     unsigned* __restrict cntp = dw.cnt.data();
     int y = 0;
     const int lim_x_base = std::min(w & ~1, pw * 2);
     for (; y + 2 <= h; y += 2) {
         const int16_t* r0 = brow(P, W, b, y);
         const int16_t* r1 = brow(P, W, b, y + 1);
-        const uint8_t* kr = dw.kcp.data() + size_t(std::min(y >> 1, ph - 1)) * pw;
+        const uint8_t* kr = dw.kcp + size_t(std::min(y >> 1, ph - 1)) * pw;
         int x = 0;
 #ifdef PYR53_HAS_AVX2
         const __m256i v_cap = _mm256_set1_epi16(1022);
@@ -743,9 +743,9 @@ static void enc_detail(Out& o, const int16_t* P, int pi, int W, int H,
                     if (zp[k + j] >= 1023) { dw.ex.push_back(zp[k + j] - 1023u); zp[k + j] = 1023; }
             }
             const uint8_t* kp = kr + (x >> 1);
-            if (even_w) { memcpy(dw.qcls.data() + qi, kp, 8); qi += 8; }
+            if (even_w) { memcpy(dw.qcls + qi, kp, 8); qi += 8; }
             else {
-                uint8_t* kd = dw.kc.data() + k;
+                uint8_t* kd = dw.kc + k;
                 for (int j = 0; j < 8; ++j) { uint8_t c = kp[j]; kd[j*4]=c; kd[j*4+1]=c; kd[j*4+2]=c; kd[j*4+3]=c; }
             }
             for (int j = 0; j < 8; ++j) {
@@ -788,8 +788,8 @@ static void enc_detail(Out& o, const int16_t* P, int pi, int W, int H,
     const size_t quad_end = k;
     if (y < h) {
         const int16_t* r0 = brow(P, W, b, y);
-        const uint8_t* kr = dw.kcp.data() + size_t(std::min(y >> 1, ph - 1)) * pw;
-        if (even_w) dw.kc.resize(n + 32);
+        const uint8_t* kr = dw.kcp + size_t(std::min(y >> 1, ph - 1)) * pw;
+        
         for (int x = 0; x < w; ++x) {
             const uint8_t c = kr[std::min(x >> 1, pw - 1)];
             uint16_t s0 = zz16(r0[x]);
@@ -803,7 +803,8 @@ static void enc_detail(Out& o, const int16_t* P, int pi, int W, int H,
     for (uint32_t e : dw.ex) o.var(e);
 
     unsigned present = 0, tl = 5;
-    const unsigned tcap = std::min(kDetailMaxTL, std::max(9u, bwv(uint32_t(n)) > 5 ? bwv(uint32_t(n)) - 5 : 9u));
+    const unsigned max_tl = strong ? 12u : kDetailMaxTL;
+    const unsigned tcap = std::min(max_tl, std::max(9u, bwv(uint32_t(n)) > 5 ? bwv(uint32_t(n)) - 5 : 9u));
     for (int c = 0; c < nc; ++c) {
         if (!nk[c]) continue;
         present |= 1u << c;
@@ -861,7 +862,7 @@ static void enc_detail(Out& o, const int16_t* P, int pi, int W, int H,
         BIT_flushBits(&bc);
     }
     if (even_w) {
-        const uint8_t* __restrict qp = dw.qcls.data();
+        const uint8_t* __restrict qp = dw.qcls;
         for (; i >= 4; i -= 4) {
             const uint8_t c = qp[(i - 4) >> 2];
             const U16* __restrict stTab = stT[c];
@@ -924,7 +925,7 @@ static void dec_detail(In& in, int16_t* P, int pi, int W, int H,
     for (; y + 2 <= h; y += 2) {
         int16_t* r0 = brow(P, W, b, y);
         int16_t* r1 = brow(P, W, b, y + 1);
-        const uint8_t* kr = dw.kcp.data() + size_t(std::min(y >> 1, ph - 1)) * pw;
+        const uint8_t* kr = dw.kcp + size_t(std::min(y >> 1, ph - 1)) * pw;
         int x = 0;
         if ((pos & 3) == 0) {
             const int lim_x = std::min(q_even_w, pw * 2);
@@ -969,7 +970,7 @@ static void dec_detail(In& in, int16_t* P, int pi, int W, int H,
     }
     if (y < h) {
         int16_t* r0 = brow(P, W, b, y);
-        const uint8_t* kr = dw.kcp.data() + size_t(std::min(y >> 1, ph - 1)) * pw;
+        const uint8_t* kr = dw.kcp + size_t(std::min(y >> 1, ph - 1)) * pw;
         uint32_t* Ls[4] = {&L0, &L1, &L2, &L3};
         for (int x = 0; x < w; ++x) {
             BIT_reloadDStream(&bd);
@@ -980,25 +981,46 @@ static void dec_detail(In& in, int16_t* P, int pi, int W, int H,
 }
 
 struct TileWorkspace {
-    HugeBuf<int16_t> p_buf;
+    RawArena arena;
     int16_t* p[3] = {nullptr, nullptr, nullptr};
     std::vector<int16_t> l1;
     std::vector<uint8_t> tmp;
     xf16::Work wk;
     LLWork llw;
     DetailWork dw;
-    void resize(int tw, int th) {
+
+    void prepare(int tw, int th, bool for_encode) {
+        auto align64 = [](size_t v) { return (v + 63u) & ~size_t(63u); };
         const size_t n = size_t(tw) * size_t(th);
-        p_buf.resize(n * 3u);
-        p[0] = p_buf.data();
-        p[1] = p_buf.data() + n;
-        p[2] = p_buf.data() + n * 2u;
+        const size_t plane_bytes = align64(n * sizeof(int16_t));
+        const size_t par_elems   = ((size_t(tw) + 3u) >> 2) * ((size_t(th) + 3u) >> 2) + 64u;
+        const size_t par_bytes   = align64(par_elems * sizeof(int16_t));
+        const size_t kcp_bytes   = align64(par_elems);
+        const size_t band_elems  = ((size_t(tw) + 1u) >> 1) * ((size_t(th) + 1u) >> 1) + 64u;
+        const size_t z_bytes     = for_encode ? align64(band_elems * sizeof(uint16_t)) : 0u;
+        const size_t cls_bytes   = for_encode ? align64(band_elems) : 0u;
+
+        const size_t total = plane_bytes * 3u + par_bytes * 6u + kcp_bytes + z_bytes + cls_bytes * 2u;
+        uint8_t* ptr = arena.reserve(total);
+        auto take = [&](size_t bytes) -> uint8_t* { uint8_t* r = ptr; ptr += bytes; return r; };
+
+        for (int k = 0; k < 3; ++k) p[k] = reinterpret_cast<int16_t*>(take(plane_bytes));
+        for (int k = 0; k < 3; ++k) dw.pc.m[k]   = reinterpret_cast<int16_t*>(take(par_bytes));
+        for (int k = 0; k < 3; ++k) dw.pc.tmp[k] = reinterpret_cast<int16_t*>(take(par_bytes));
+        dw.kcp = take(kcp_bytes);
+        if (for_encode) {
+            dw.z    = reinterpret_cast<uint16_t*>(take(z_bytes));
+            dw.kc   = take(cls_bytes);
+            dw.qcls = take(cls_bytes);
+        } else {
+            dw.z = nullptr; dw.kc = nullptr; dw.qcls = nullptr;
+        }
     }
 };
 
 static void encode_tile(const uint8_t* rgb, uint32_t imgW, uint32_t x0, uint32_t y0,
-                        int tw, int th, Out& o, TileWorkspace& ws, Timing* tm) {
-    ws.resize(tw, th);
+                        int tw, int th, Out& o, TileWorkspace& ws, Timing* tm, bool strong) {
+    ws.prepare(tw, th, true);
     const Pyramid c = make_levels(tw, th);
     const auto bs = make_bands(c);
 
@@ -1017,14 +1039,14 @@ static void encode_tile(const uint8_t* rgb, uint32_t imgW, uint32_t x0, uint32_t
     for (int pi = 0; pi < 3; ++pi) {
         enc_ll(o, ws.p[pi], tw, bs[0], ws.llw, ws.tmp);
         for (size_t bi = 1; bi < bs.size(); ++bi)
-            enc_detail(o, ws.p[pi], pi, tw, th, bs, bi, ws.dw, ws.tmp);
+            enc_detail(o, ws.p[pi], pi, tw, th, bs, bi, ws.dw, ws.tmp, strong);
     }
     if (tm) { tm->xform_s += t1 - t0; tm->entropy_s += now_s() - t1; }
 }
 
 static void decode_tile_into(In& in, uint8_t* rgb, uint32_t imgW, uint32_t x0, uint32_t y0,
                              int tw, int th, TileWorkspace& ws, Timing* tm) {
-    ws.resize(tw, th);
+    ws.prepare(tw, th, false);
     const Pyramid c = make_levels(tw, th);
     const auto bs = make_bands(c);
 
@@ -1079,7 +1101,7 @@ bool parse_header(const uint8_t* data, size_t size, Header& out) {
 }
 
 std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
-                            uint16_t tile_size, Timing* timing) {
+                            uint16_t tile_size, Timing* timing, bool strong) {
     if (!rgb || width == 0 || height == 0) throw std::runtime_error("pyr53: invalid dimensions");
     if (timing) { timing->xform_s = 0.0; timing->entropy_s = 0.0; }
     Out o;
@@ -1094,7 +1116,7 @@ std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
 
     thread_local TileWorkspace ws;
     if (tile_size == 0) {
-        encode_tile(rgb, width, 0, 0, int(width), int(height), o, ws, timing);
+        encode_tile(rgb, width, 0, 0, int(width), int(height), o, ws, timing, strong);
         return o.b;
     }
 
@@ -1111,7 +1133,7 @@ std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
             const uint32_t x0 = tx * tile_size;
             const int tw = int(std::min<uint32_t>(tile_size, width - x0));
             const size_t start = o.b.size();
-            encode_tile(rgb, width, x0, y0, tw, th, o, ws, timing);
+            encode_tile(rgb, width, x0, y0, tw, th, o, ws, timing, strong);
             const size_t len = o.b.size() - start;
             if (len > 0xffffffffu) throw std::runtime_error("pyr53: tile > 4 GiB");
             put_u32(o.b.data() + 14u + ti * 4u, uint32_t(len));
