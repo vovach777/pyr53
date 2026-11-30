@@ -1,13 +1,13 @@
 # pyr53
 
-**Fast lossless RGB8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~21–24× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **151 MP/s** in-memory), and **2.0% smaller with ~1.7–2.0× faster CLI decode than HALIC 0.7.2**.
+**Fast lossless RGB8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~30–31× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **151 MP/s** in-memory), and **2.0% smaller with ~2.5× faster CLI decode than HALIC 0.7.2**.
 
 | Codec (CLIC 2020 train 59, 1 thread) | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
 | PNG (as distributed) | 185,624,592 | 11.611 | 0.00% | +35.93% | — | — | original |
-| **`pyr53` (`-t 0`, whole, default)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **54.7** | **75.7** | CLI |
+| **`pyr53` (`-t 0`, whole, default)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **71.1** | **109.2** | CLI |
 | **`pyr53` (`-t 0`, whole, in-memory)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **95.9** | **151.1** | in-memory |
-| **`pyr53` (`-t 1024`, tiled)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **61.9** | **87.5** | CLI |
+| **`pyr53` (`-t 1024`, tiled)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **72.7** | **111.6** | CLI |
 | **`pyr53` (`-t 1024`, tiled, in-memory)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **93.0** | **141.5** | in-memory |
 | OpenJPEG 2.5.0 (J2K 5/3) | 136,560,104 | 8.542 | −26.43% | 0.00% | 3.05 | 3.60 | CLI |
 | PALIC-2 (`.pln`, 288×288) | 136,578,873 | 8.543 | −26.42% | +0.01% | 67.6 | 84.4 | CLI |
@@ -54,9 +54,9 @@ make && make test
 | Codec | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
 | PNG (as distributed) | 43,869,921 | 12.077 | 0.00% | +32.61% | — | — | original |
-| **`pyr53` (`-t 0`, default)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **53.1** | **73.5** | CLI |
+| **`pyr53` (`-t 0`, default)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **69.0** | **108.7** | CLI |
 | **`pyr53` (`-t 0`, in-memory)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **96.0** | **151.9** | in-memory |
-| **`pyr53` (`-t 1024`, tiled)** | **32,744,692** | **9.015** | **−25.36%** | **−1.02%** | **61.6** | **88.8** | CLI |
+| **`pyr53` (`-t 1024`, tiled)** | **32,744,692** | **9.015** | **−25.36%** | **−1.02%** | **72.3** | **112.0** | CLI |
 | WebP 1.2.4 (`-lossless`) | 32,802,254 | 9.030 | −25.23% | −0.85% | 1.66 | 35.0 | CLI |
 | HALIC 0.7.2 *(closed-source binary)* | 33,002,961 | 9.086 | −24.77% | −0.24% | 75.3 | 43.6 | CLI |
 | PALIC-2 (`.pln`, 288×288) | 33,020,599 | 9.091 | −24.73% | −0.19% | 65.8 | 77.7 | CLI |

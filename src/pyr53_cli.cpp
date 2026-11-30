@@ -1,5 +1,6 @@
 // pyr53_cli.cpp - CLI tool for pyr53 lossless RGB8 codec (enc / dec / bench).
 #include "pyr53.h"
+#include "hugebuf.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -8,28 +9,46 @@
 #include <string>
 #include <vector>
 
+static bool parse_ppm_buf(const uint8_t* data, size_t size, uint32_t& W, uint32_t& H, const uint8_t*& pixels) {
+    size_t pos = 0;
+    auto skip_ws = [&]() {
+        while (pos < size) {
+            if (data[pos] == '#') { while (pos < size && data[pos] != '\n') ++pos; }
+            else if (data[pos] == ' ' || data[pos] == '\t' || data[pos] == '\r' || data[pos] == '\n') ++pos;
+            else break;
+        }
+    };
+    auto read_u32 = [&](uint32_t& out) -> bool {
+        skip_ws();
+        if (pos >= size || data[pos] < '0' || data[pos] > '9') return false;
+        uint32_t v = 0;
+        while (pos < size && data[pos] >= '0' && data[pos] <= '9') { v = v * 10u + uint32_t(data[pos++] - '0'); }
+        out = v; return true;
+    };
+    if (size < 3 || data[0] != 'P' || data[1] != '6') return false;
+    pos = 2;
+    uint32_t mx = 0;
+    if (!read_u32(W) || !read_u32(H) || !read_u32(mx) || mx != 255) return false;
+    if (pos >= size) return false;
+    ++pos; // single whitespace byte after maxval
+    const size_t need = size_t(W) * size_t(H) * 3u;
+    if (size - pos < need) return false;
+    pixels = data + pos;
+    return true;
+}
+
 static bool load_ppm(const char* path, uint32_t& W, uint32_t& H, std::vector<uint8_t>& rgb) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    char magic[8] = {};
-    if (fscanf(f, "%7s", magic) != 1 || strcmp(magic, "P6") != 0) { fclose(f); return false; }
-    auto skip_ws = [&]() {
-        int c;
-        while ((c = fgetc(f)) != EOF) {
-            if (c == '#') { while ((c = fgetc(f)) != EOF && c != '\n') {} }
-            else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') { ungetc(c, f); break; }
-        }
-    };
-    unsigned w = 0, h = 0, mx = 0;
-    skip_ws(); if (fscanf(f, "%u", &w) != 1) { fclose(f); return false; }
-    skip_ws(); if (fscanf(f, "%u", &h) != 1) { fclose(f); return false; }
-    skip_ws(); if (fscanf(f, "%u", &mx) != 1 || mx != 255) { fclose(f); return false; }
-    fgetc(f);
-    rgb.resize(size_t(w) * h * 3);
-    bool ok = fread(rgb.data(), 1, rgb.size(), f) == rgb.size();
+    fseek(f, 0, SEEK_END); size_t sz = size_t(ftell(f)); fseek(f, 0, SEEK_SET);
+    std::vector<uint8_t> raw(sz);
+    bool rd = fread(raw.data(), 1, sz, f) == sz;
     fclose(f);
-    W = w; H = h;
-    return ok;
+    if (!rd) return false;
+    const uint8_t* px = nullptr;
+    if (!parse_ppm_buf(raw.data(), raw.size(), W, H, px)) return false;
+    rgb.assign(px, px + size_t(W) * size_t(H) * 3u);
+    return true;
 }
 
 static bool save_ppm(const char* path, uint32_t W, uint32_t H, const uint8_t* rgb) {
@@ -66,10 +85,21 @@ int main(int argc, char** argv) {
 
     if (cmd == "enc") {
         if (args.size() != 2) { usage(); return 1; }
-        uint32_t W = 0, H = 0; std::vector<uint8_t> rgb;
-        if (!load_ppm(args[0], W, H, rgb)) { fprintf(stderr, "Failed to read PPM: %s\n", args[0]); return 1; }
+        uint32_t W = 0, H = 0;
         pyr53::Timing tm;
-        auto out = pyr53::encode(rgb.data(), W, H, tile_size, &tm);
+        std::vector<uint8_t> out;
+#ifdef __linux__
+        pyr53::MmapFile mf;
+        const uint8_t* px = nullptr;
+        if (mf.open_ro(args[0]) && parse_ppm_buf(mf.data(), mf.size(), W, H, px)) {
+            out = pyr53::encode(px, W, H, tile_size, &tm);
+        } else
+#endif
+        {
+            std::vector<uint8_t> rgb;
+            if (!load_ppm(args[0], W, H, rgb)) { fprintf(stderr, "Failed to read PPM: %s\n", args[0]); return 1; }
+            out = pyr53::encode(rgb.data(), W, H, tile_size, &tm);
+        }
         FILE* f = fopen(args[1], "wb");
         if (!f || fwrite(out.data(), 1, out.size(), f) != out.size()) { fprintf(stderr, "Failed to write: %s\n", args[1]); return 1; }
         fclose(f);
@@ -81,14 +111,30 @@ int main(int argc, char** argv) {
 
     if (cmd == "dec") {
         if (args.size() != 2) { usage(); return 1; }
-        FILE* f = fopen(args[0], "rb");
-        if (!f) { fprintf(stderr, "Failed to open: %s\n", args[0]); return 1; }
-        fseek(f, 0, SEEK_END); size_t sz = size_t(ftell(f)); fseek(f, 0, SEEK_SET);
-        std::vector<uint8_t> buf(sz);
-        if (fread(buf.data(), 1, sz, f) != sz) { fclose(f); return 1; }
-        fclose(f);
+        const uint8_t* in_ptr = nullptr;
+        size_t in_sz = 0;
+        std::vector<uint8_t> fallback_buf;
+#ifdef __linux__
+        pyr53::MmapFile mf;
+        if (mf.open_ro(args[0])) {
+            in_ptr = mf.data(); in_sz = mf.size();
+        } else
+#endif
+        {
+            FILE* f = fopen(args[0], "rb");
+            if (!f) { fprintf(stderr, "Failed to open: %s\n", args[0]); return 1; }
+            fseek(f, 0, SEEK_END); in_sz = size_t(ftell(f)); fseek(f, 0, SEEK_SET);
+            fallback_buf.resize(in_sz);
+            if (fread(fallback_buf.data(), 1, in_sz, f) != in_sz) { fclose(f); return 1; }
+            fclose(f);
+            in_ptr = fallback_buf.data();
+        }
+        pyr53::Header hdr;
+        if (!pyr53::parse_header(in_ptr, in_sz, hdr)) { fprintf(stderr, "Invalid .p53 header: %s\n", args[0]); return 1; }
+        pyr53::HugeBuf<uint8_t> rgb;
+        rgb.resize(size_t(hdr.width) * size_t(hdr.height) * 3u);
         uint32_t W = 0, H = 0; pyr53::Timing tm;
-        auto rgb = pyr53::decode(buf.data(), buf.size(), W, H, &tm);
+        pyr53::decode_into(in_ptr, in_sz, rgb.data(), rgb.size(), W, H, &tm);
         if (!save_ppm(args[1], W, H, rgb.data())) { fprintf(stderr, "Failed to write PPM: %s\n", args[1]); return 1; }
         printf("%s -> %s: %ux%u, %.1f MP/s\n", args[0], args[1], W, H,
                (double(W) * H / 1e6) / (tm.xform_s + tm.entropy_s));

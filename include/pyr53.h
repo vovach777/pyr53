@@ -37,6 +37,11 @@ bool parse_header(const uint8_t* data, size_t size, Header& out);
 std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
                             uint16_t tile_size = 0, Timing* timing = nullptr);
 
+// Lossless RGB8 decode into caller-provided buffer (must hold width*height*3 bytes).
+// Throws std::runtime_error on malformed input or insufficient capacity.
+void decode_into(const uint8_t* data, size_t size, uint8_t* rgb_out, size_t rgb_cap,
+                 uint32_t& width, uint32_t& height, Timing* timing = nullptr);
+
 // Lossless RGB8 decode of full image. Throws std::runtime_error on malformed input.
 std::vector<uint8_t> decode(const uint8_t* data, size_t size,
                             uint32_t& width, uint32_t& height, Timing* timing = nullptr);

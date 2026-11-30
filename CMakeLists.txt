@@ -27,6 +27,7 @@ endif()
 
 add_executable(pyr53 src/pyr53_cli.cpp)
 target_link_libraries(pyr53 PRIVATE pyr53_lib)
+target_include_directories(pyr53 PRIVATE src)
 
 enable_testing()
 add_executable(test_roundtrip tests/test_roundtrip.cpp)
