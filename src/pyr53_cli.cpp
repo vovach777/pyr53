@@ -1,0 +1,135 @@
+// pyr53_cli.cpp - CLI tool for pyr53 lossless RGB8 codec (enc / dec / bench).
+#include "pyr53.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+static bool load_ppm(const char* path, uint32_t& W, uint32_t& H, std::vector<uint8_t>& rgb) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    char magic[8] = {};
+    if (fscanf(f, "%7s", magic) != 1 || strcmp(magic, "P6") != 0) { fclose(f); return false; }
+    auto skip_ws = [&]() {
+        int c;
+        while ((c = fgetc(f)) != EOF) {
+            if (c == '#') { while ((c = fgetc(f)) != EOF && c != '\n') {} }
+            else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') { ungetc(c, f); break; }
+        }
+    };
+    unsigned w = 0, h = 0, mx = 0;
+    skip_ws(); if (fscanf(f, "%u", &w) != 1) { fclose(f); return false; }
+    skip_ws(); if (fscanf(f, "%u", &h) != 1) { fclose(f); return false; }
+    skip_ws(); if (fscanf(f, "%u", &mx) != 1 || mx != 255) { fclose(f); return false; }
+    fgetc(f);
+    rgb.resize(size_t(w) * h * 3);
+    bool ok = fread(rgb.data(), 1, rgb.size(), f) == rgb.size();
+    fclose(f);
+    W = w; H = h;
+    return ok;
+}
+
+static bool save_ppm(const char* path, uint32_t W, uint32_t H, const uint8_t* rgb) {
+    FILE* f = fopen(path, "wb");
+    if (!f) return false;
+    fprintf(f, "P6\n%u %u\n255\n", W, H);
+    bool ok = fwrite(rgb, 1, size_t(W) * H * 3, f) == size_t(W) * H * 3;
+    fclose(f);
+    return ok;
+}
+
+static void usage() {
+    fprintf(stderr,
+        "Usage:\n"
+        "  pyr53 enc [-t TILE_SIZE] input.ppm output.p53\n"
+        "  pyr53 dec input.p53 output.ppm\n"
+        "  pyr53 bench [-t TILE_SIZE] [-r REPS] file1.ppm [file2.ppm ...]\n"
+        "Options:\n"
+        "  -t N   Tile size (0 = whole image, no tile index [default]; e.g. 512, 1024)\n"
+        "  -r N   Benchmark repetitions per image (default 5, best-of-N)\n");
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) { usage(); return 1; }
+    std::string cmd = argv[1];
+    uint16_t tile_size = 0;
+    int reps = 5;
+    std::vector<const char*> args;
+    for (int i = 2; i < argc; ++i) {
+        if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) { tile_size = uint16_t(atoi(argv[++i])); }
+        else if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) { reps = std::max(1, atoi(argv[++i])); }
+        else args.push_back(argv[i]);
+    }
+
+    if (cmd == "enc") {
+        if (args.size() != 2) { usage(); return 1; }
+        uint32_t W = 0, H = 0; std::vector<uint8_t> rgb;
+        if (!load_ppm(args[0], W, H, rgb)) { fprintf(stderr, "Failed to read PPM: %s\n", args[0]); return 1; }
+        pyr53::Timing tm;
+        auto out = pyr53::encode(rgb.data(), W, H, tile_size, &tm);
+        FILE* f = fopen(args[1], "wb");
+        if (!f || fwrite(out.data(), 1, out.size(), f) != out.size()) { fprintf(stderr, "Failed to write: %s\n", args[1]); return 1; }
+        fclose(f);
+        printf("%s -> %s: %ux%u, %zu bytes (%.4f bpp), %.1f MP/s\n",
+               args[0], args[1], W, H, out.size(), 8.0 * out.size() / (double(W) * H),
+               (double(W) * H / 1e6) / (tm.xform_s + tm.entropy_s));
+        return 0;
+    }
+
+    if (cmd == "dec") {
+        if (args.size() != 2) { usage(); return 1; }
+        FILE* f = fopen(args[0], "rb");
+        if (!f) { fprintf(stderr, "Failed to open: %s\n", args[0]); return 1; }
+        fseek(f, 0, SEEK_END); size_t sz = size_t(ftell(f)); fseek(f, 0, SEEK_SET);
+        std::vector<uint8_t> buf(sz);
+        if (fread(buf.data(), 1, sz, f) != sz) { fclose(f); return 1; }
+        fclose(f);
+        uint32_t W = 0, H = 0; pyr53::Timing tm;
+        auto rgb = pyr53::decode(buf.data(), buf.size(), W, H, &tm);
+        if (!save_ppm(args[1], W, H, rgb.data())) { fprintf(stderr, "Failed to write PPM: %s\n", args[1]); return 1; }
+        printf("%s -> %s: %ux%u, %.1f MP/s\n", args[0], args[1], W, H,
+               (double(W) * H / 1e6) / (tm.xform_s + tm.entropy_s));
+        return 0;
+    }
+
+    if (cmd == "bench") {
+        if (args.empty()) { usage(); return 1; }
+        double tot_mp = 0, tot_exf = 0, tot_een = 0, tot_dxf = 0, tot_den = 0;
+        size_t tot_bytes = 0; int bad = 0;
+        for (const char* path : args) {
+            uint32_t W = 0, H = 0; std::vector<uint8_t> rgb;
+            if (!load_ppm(path, W, H, rgb)) { fprintf(stderr, "Skip unreadable: %s\n", path); continue; }
+            double exf = 1e9, een = 1e9, dxf = 1e9, den = 1e9;
+            std::vector<uint8_t> enc, dec; uint32_t dw = 0, dh = 0;
+            for (int r = 0; r < reps; ++r) {
+                pyr53::Timing te, td;
+                enc = pyr53::encode(rgb.data(), W, H, tile_size, &te);
+                dec = pyr53::decode(enc.data(), enc.size(), dw, dh, &td);
+                exf = std::min(exf, te.xform_s); een = std::min(een, te.entropy_s);
+                dxf = std::min(dxf, td.xform_s); den = std::min(den, td.entropy_s);
+            }
+            bool ok = (dw == W && dh == H && dec == rgb);
+            if (!ok) bad++;
+            double mp = double(W) * H / 1e6;
+            const char* name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+            printf("%-28s %4ux%-4u %9zu B  %.4f bpp ok=%d | enc %5.1f MP/s | dec %5.1f MP/s\n",
+                   name, W, H, enc.size(), 8.0 * enc.size() / (double(W) * H), int(ok),
+                   mp / (exf + een), mp / (dxf + den));
+            tot_mp += mp; tot_bytes += enc.size();
+            tot_exf += exf; tot_een += een; tot_dxf += dxf; tot_den += den;
+        }
+        if (args.size() > 1) {
+            printf("TOTAL (tile=%u, bad=%d): %zu B (%.4f bpp) | enc %.1f MP/s (xf %.1f + ent %.1f ms) | dec %.1f MP/s (ent %.1f + xf %.1f ms)\n",
+                   tile_size, bad, tot_bytes, 8.0 * tot_bytes / (tot_mp * 1e6),
+                   tot_mp / (tot_exf + tot_een), tot_exf * 1e3, tot_een * 1e3,
+                   tot_mp / (tot_dxf + tot_den), tot_den * 1e3, tot_dxf * 1e3);
+        }
+        return bad ? 2 : 0;
+    }
+
+    usage();
+    return 1;
+}

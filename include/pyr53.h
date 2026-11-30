@@ -1,0 +1,49 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace pyr53 {
+
+// File header for the .p53 v1 format ("P53\x01"):
+//   [0..3]   magic "P53\x01"
+//   [4..7]   uint32_t width  (little-endian)
+//   [8..11]  uint32_t height (little-endian)
+//   [12..13] uint16_t tile_size (little-endian; 0 = whole image, no tile index)
+//   If tile_size > 0:
+//     nx = (width  + tile_size - 1) / tile_size
+//     ny = (height + tile_size - 1) / tile_size
+//     [14 .. 14 + 4*nx*ny - 1]  nx*ny uint32_t LE tile payload byte lengths
+//   Followed by tile payload(s) in row-major order.
+struct Header {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint16_t tile_size = 0;
+    uint32_t nx = 1;
+    uint32_t ny = 1;
+    size_t payload_offset = 14;
+    std::vector<uint32_t> tile_sizes; // empty when tile_size == 0
+};
+
+struct Timing {
+    double xform_s = 0.0;
+    double entropy_s = 0.0;
+};
+
+// Parse header and (if tiled) the uint32 tile index. Returns false on invalid/truncated data.
+bool parse_header(const uint8_t* data, size_t size, Header& out);
+
+// Lossless RGB8 encode. tile_size == 0 encodes whole image as a single tile with no index.
+std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
+                            uint16_t tile_size = 0, Timing* timing = nullptr);
+
+// Lossless RGB8 decode of full image. Throws std::runtime_error on malformed input.
+std::vector<uint8_t> decode(const uint8_t* data, size_t size,
+                            uint32_t& width, uint32_t& height, Timing* timing = nullptr);
+
+// Random-access decode of a single tile (0 <= tile_idx < hdr.nx * hdr.ny) into rgb_out (tw*th*3 bytes).
+// Works for both tiled (O(1) lookup via tile_sizes) and whole-image (tile_idx == 0) streams.
+bool decode_tile(const uint8_t* data, size_t size, const Header& hdr, uint32_t tile_idx,
+                 std::vector<uint8_t>& rgb_out, uint32_t& tw, uint32_t& th);
+
+} // namespace pyr53
