@@ -25,7 +25,8 @@ size_t FSE_buildCTableU16(FSE_CTable* ct, const short* normalizedCounter, unsign
 namespace pyr53 {
 namespace {
 
-static constexpr uint8_t kMagic[4] = {'P', '5', '3', 1};
+static constexpr uint8_t kMagicRGB[4]  = {'P', '5', '3', 1};
+static constexpr uint8_t kMagicGray[4] = {'P', '5', '3', 'G'};
 static constexpr size_t  kL1Area   = 16384u; // <= 32 KiB/plane int16 -> compact L1d in-place
 static constexpr size_t  kMaxLLArea = 4096u; // <=  8 KiB/plane int16 -> stop main pyramid
 static constexpr int     kMaxCtx   = 8;
@@ -989,7 +990,7 @@ struct TileWorkspace {
     LLWork llw;
     DetailWork dw;
 
-    void prepare(int tw, int th, bool for_encode) {
+    void prepare(int tw, int th, bool for_encode, int channels) {
         auto align64 = [](size_t v) { return (v + 63u) & ~size_t(63u); };
         const size_t n = size_t(tw) * size_t(th);
         const size_t plane_bytes = align64(n * sizeof(int16_t));
@@ -1000,11 +1001,12 @@ struct TileWorkspace {
         const size_t z_bytes     = for_encode ? align64(band_elems * sizeof(uint16_t)) : 0u;
         const size_t cls_bytes   = for_encode ? align64(band_elems) : 0u;
 
-        const size_t total = plane_bytes * 3u + par_bytes * 6u + kcp_bytes + z_bytes + cls_bytes * 2u;
+        const size_t total = plane_bytes * size_t(channels) + par_bytes * 6u + kcp_bytes + z_bytes + cls_bytes * 2u;
         uint8_t* ptr = arena.reserve(total);
         auto take = [&](size_t bytes) -> uint8_t* { uint8_t* r = ptr; ptr += bytes; return r; };
 
-        for (int k = 0; k < 3; ++k) p[k] = reinterpret_cast<int16_t*>(take(plane_bytes));
+        for (int k = 0; k < channels; ++k) p[k] = reinterpret_cast<int16_t*>(take(plane_bytes));
+        for (int k = channels; k < 3; ++k) p[k] = nullptr;
         for (int k = 0; k < 3; ++k) dw.pc.m[k]   = reinterpret_cast<int16_t*>(take(par_bytes));
         for (int k = 0; k < 3; ++k) dw.pc.tmp[k] = reinterpret_cast<int16_t*>(take(par_bytes));
         dw.kcp = take(kcp_bytes);
@@ -1018,25 +1020,33 @@ struct TileWorkspace {
     }
 };
 
-static void encode_tile(const uint8_t* rgb, uint32_t imgW, uint32_t x0, uint32_t y0,
-                        int tw, int th, Out& o, TileWorkspace& ws, Timing* tm, bool strong) {
-    ws.prepare(tw, th, true);
+static void encode_tile(const uint8_t* pixels, uint32_t imgW, uint32_t x0, uint32_t y0,
+                        int tw, int th, int channels, Out& o, TileWorkspace& ws, Timing* tm, bool strong) {
+    ws.prepare(tw, th, true, channels);
     const Pyramid c = make_levels(tw, th);
     const auto bs = make_bands(c);
 
     const double t0 = tm ? now_s() : 0.0;
-    for (int y = 0; y < th; ++y) {
-        const uint8_t* row = rgb + (size_t(y0 + y) * imgW + x0) * 3;
-        xf16::rct(row, size_t(tw),
-                  ws.p[0] + size_t(y) * tw,
-                  ws.p[1] + size_t(y) * tw,
-                  ws.p[2] + size_t(y) * tw);
+    if (channels == 3) {
+        for (int y = 0; y < th; ++y) {
+            const uint8_t* row = pixels + (size_t(y0 + y) * imgW + x0) * 3u;
+            xf16::rct(row, size_t(tw),
+                      ws.p[0] + size_t(y) * tw,
+                      ws.p[1] + size_t(y) * tw,
+                      ws.p[2] + size_t(y) * tw);
+        }
+    } else {
+        for (int y = 0; y < th; ++y) {
+            const uint8_t* row = pixels + size_t(y0 + y) * imgW + x0;
+            int16_t* dst = ws.p[0] + size_t(y) * tw;
+            for (int x = 0; x < tw; ++x) dst[x] = int16_t(row[x]);
+        }
     }
-    for (int k = 0; k < 3; ++k) fwd_pyramid_ip(ws.p[k], tw, c, ws.wk, ws.l1);
+    for (int k = 0; k < channels; ++k) fwd_pyramid_ip(ws.p[k], tw, c, ws.wk, ws.l1);
     const double t1 = tm ? now_s() : 0.0;
 
     ws.dw.pc.reset();
-    for (int pi = 0; pi < 3; ++pi) {
+    for (int pi = 0; pi < channels; ++pi) {
         enc_ll(o, ws.p[pi], tw, bs[0], ws.llw, ws.tmp);
         for (size_t bi = 1; bi < bs.size(); ++bi)
             enc_detail(o, ws.p[pi], pi, tw, th, bs, bi, ws.dw, ws.tmp, strong);
@@ -1044,28 +1054,36 @@ static void encode_tile(const uint8_t* rgb, uint32_t imgW, uint32_t x0, uint32_t
     if (tm) { tm->xform_s += t1 - t0; tm->entropy_s += now_s() - t1; }
 }
 
-static void decode_tile_into(In& in, uint8_t* rgb, uint32_t imgW, uint32_t x0, uint32_t y0,
-                             int tw, int th, TileWorkspace& ws, Timing* tm) {
-    ws.prepare(tw, th, false);
+static void decode_tile_into(In& in, uint8_t* out, uint32_t imgW, uint32_t x0, uint32_t y0,
+                             int tw, int th, int channels, TileWorkspace& ws, Timing* tm) {
+    ws.prepare(tw, th, false, channels);
     const Pyramid c = make_levels(tw, th);
     const auto bs = make_bands(c);
 
     const double t0 = tm ? now_s() : 0.0;
     ws.dw.pc.reset();
-    for (int pi = 0; pi < 3; ++pi) {
+    for (int pi = 0; pi < channels; ++pi) {
         dec_ll(in, ws.p[pi], tw, bs[0], ws.llw);
         for (size_t bi = 1; bi < bs.size(); ++bi)
             dec_detail(in, ws.p[pi], pi, tw, th, bs, bi, ws.dw);
     }
     const double t1 = tm ? now_s() : 0.0;
 
-    for (int k = 0; k < 3; ++k) inv_pyramid_ip(ws.p[k], tw, c, ws.wk, ws.l1);
-    for (int y = 0; y < th; ++y) {
-        uint8_t* row = rgb + (size_t(y0 + y) * imgW + x0) * 3;
-        xf16::irct(ws.p[0] + size_t(y) * tw,
-                   ws.p[1] + size_t(y) * tw,
-                   ws.p[2] + size_t(y) * tw,
-                   size_t(tw), row);
+    for (int k = 0; k < channels; ++k) inv_pyramid_ip(ws.p[k], tw, c, ws.wk, ws.l1);
+    if (channels == 3) {
+        for (int y = 0; y < th; ++y) {
+            uint8_t* row = out + (size_t(y0 + y) * imgW + x0) * 3u;
+            xf16::irct(ws.p[0] + size_t(y) * tw,
+                       ws.p[1] + size_t(y) * tw,
+                       ws.p[2] + size_t(y) * tw,
+                       size_t(tw), row);
+        }
+    } else {
+        for (int y = 0; y < th; ++y) {
+            uint8_t* row = out + size_t(y0 + y) * imgW + x0;
+            const int16_t* src = ws.p[0] + size_t(y) * tw;
+            for (int x = 0; x < tw; ++x) row[x] = uint8_t(src[x]);
+        }
     }
     if (tm) { tm->entropy_s += t1 - t0; tm->xform_s += now_s() - t1; }
 }
@@ -1073,7 +1091,10 @@ static void decode_tile_into(In& in, uint8_t* rgb, uint32_t imgW, uint32_t x0, u
 } // namespace
 
 bool parse_header(const uint8_t* data, size_t size, Header& out) {
-    if (!data || size < 14 || memcmp(data, kMagic, 4) != 0) return false;
+    if (!data || size < 14) return false;
+    if (memcmp(data, kMagicRGB, 4) == 0) out.channels = 3;
+    else if (memcmp(data, kMagicGray, 4) == 0) out.channels = 1;
+    else return false;
     out.width     = get_u32(data + 4);
     out.height    = get_u32(data + 8);
     out.tile_size = get_u16(data + 12);
@@ -1100,23 +1121,23 @@ bool parse_header(const uint8_t* data, size_t size, Header& out) {
     return true;
 }
 
-std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
-                            uint16_t tile_size, Timing* timing, bool strong) {
-    if (!rgb || width == 0 || height == 0) throw std::runtime_error("pyr53: invalid dimensions");
+std::vector<uint8_t> encode(const uint8_t* pixels, uint32_t width, uint32_t height,
+                            uint16_t tile_size, Timing* timing, bool strong, uint8_t channels) {
+    if (!pixels || width == 0 || height == 0 || (channels != 1 && channels != 3))
+        throw std::runtime_error("pyr53: invalid dimensions or channels");
     if (timing) { timing->xform_s = 0.0; timing->entropy_s = 0.0; }
     Out o;
-    o.b.reserve(size_t(width) * height * 3 / 2 + 64);
+    o.b.reserve(size_t(width) * height * channels / 2 + 64);
 
-    // Header: magic(4) + W(4) + H(4) + tile_size(2)
     o.b.resize(14);
-    memcpy(o.b.data(), kMagic, 4);
+    memcpy(o.b.data(), channels == 3 ? kMagicRGB : kMagicGray, 4);
     put_u32(o.b.data() + 4, width);
     put_u32(o.b.data() + 8, height);
     put_u16(o.b.data() + 12, tile_size);
 
     thread_local TileWorkspace ws;
     if (tile_size == 0) {
-        encode_tile(rgb, width, 0, 0, int(width), int(height), o, ws, timing, strong);
+        encode_tile(pixels, width, 0, 0, int(width), int(height), channels, o, ws, timing, strong);
         return o.b;
     }
 
@@ -1133,7 +1154,7 @@ std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
             const uint32_t x0 = tx * tile_size;
             const int tw = int(std::min<uint32_t>(tile_size, width - x0));
             const size_t start = o.b.size();
-            encode_tile(rgb, width, x0, y0, tw, th, o, ws, timing, strong);
+            encode_tile(pixels, width, x0, y0, tw, th, channels, o, ws, timing, strong);
             const size_t len = o.b.size() - start;
             if (len > 0xffffffffu) throw std::runtime_error("pyr53: tile > 4 GiB");
             put_u32(o.b.data() + 14u + ti * 4u, uint32_t(len));
@@ -1143,19 +1164,19 @@ std::vector<uint8_t> encode(const uint8_t* rgb, uint32_t width, uint32_t height,
     return o.b;
 }
 
-void decode_into(const uint8_t* data, size_t size, uint8_t* rgb_out, size_t rgb_cap,
+void decode_into(const uint8_t* data, size_t size, uint8_t* out, size_t out_cap,
                  uint32_t& width, uint32_t& height, Timing* timing) {
     Header hdr;
     if (!parse_header(data, size, hdr)) throw std::runtime_error("pyr53: invalid header");
-    const size_t need = size_t(hdr.width) * size_t(hdr.height) * 3u;
-    if (!rgb_out || rgb_cap < need) throw std::runtime_error("pyr53: output buffer too small");
+    const size_t need = size_t(hdr.width) * size_t(hdr.height) * size_t(hdr.channels);
+    if (!out || out_cap < need) throw std::runtime_error("pyr53: output buffer too small");
     if (timing) { timing->xform_s = 0.0; timing->entropy_s = 0.0; }
     width = hdr.width; height = hdr.height;
     thread_local TileWorkspace ws;
 
     if (hdr.tile_size == 0) {
         In in{data + hdr.payload_offset, data + size};
-        decode_tile_into(in, rgb_out, width, 0, 0, int(width), int(height), ws, timing);
+        decode_tile_into(in, out, width, 0, 0, int(width), int(height), hdr.channels, ws, timing);
         return;
     }
 
@@ -1169,7 +1190,7 @@ void decode_into(const uint8_t* data, size_t size, uint8_t* rgb_out, size_t rgb_
             const int tw = int(std::min<uint32_t>(hdr.tile_size, width - x0));
             const uint32_t tlen = hdr.tile_sizes[ti++];
             In in{data + off, data + off + tlen};
-            decode_tile_into(in, rgb_out, width, x0, y0, tw, th, ws, timing);
+            decode_tile_into(in, out, width, x0, y0, tw, th, hdr.channels, ws, timing);
             off += tlen;
         }
     }
@@ -1179,21 +1200,21 @@ std::vector<uint8_t> decode(const uint8_t* data, size_t size,
                             uint32_t& width, uint32_t& height, Timing* timing) {
     Header hdr;
     if (!parse_header(data, size, hdr)) throw std::runtime_error("pyr53: invalid header");
-    std::vector<uint8_t> rgb(size_t(hdr.width) * size_t(hdr.height) * 3u);
-    decode_into(data, size, rgb.data(), rgb.size(), width, height, timing);
-    return rgb;
+    std::vector<uint8_t> out(size_t(hdr.width) * size_t(hdr.height) * size_t(hdr.channels));
+    decode_into(data, size, out.data(), out.size(), width, height, timing);
+    return out;
 }
 
 bool decode_tile(const uint8_t* data, size_t size, const Header& hdr, uint32_t tile_idx,
-                 std::vector<uint8_t>& rgb_out, uint32_t& tw, uint32_t& th) {
+                 std::vector<uint8_t>& out, uint32_t& tw, uint32_t& th) {
     const uint32_t ntiles = hdr.nx * hdr.ny;
     if (!data || tile_idx >= ntiles) return false;
     thread_local TileWorkspace ws;
     if (hdr.tile_size == 0) {
         tw = hdr.width; th = hdr.height;
-        rgb_out.resize(size_t(tw) * th * 3);
+        out.resize(size_t(tw) * th * hdr.channels);
         In in{data + hdr.payload_offset, data + size};
-        decode_tile_into(in, rgb_out.data(), tw, 0, 0, int(tw), int(th), ws, nullptr);
+        decode_tile_into(in, out.data(), tw, 0, 0, int(tw), int(th), hdr.channels, ws, nullptr);
         return true;
     }
     size_t off = hdr.payload_offset;
@@ -1204,9 +1225,9 @@ bool decode_tile(const uint8_t* data, size_t size, const Header& hdr, uint32_t t
     const uint32_t x0 = tx * hdr.tile_size, y0 = ty * hdr.tile_size;
     tw = std::min<uint32_t>(hdr.tile_size, hdr.width - x0);
     th = std::min<uint32_t>(hdr.tile_size, hdr.height - y0);
-    rgb_out.resize(size_t(tw) * th * 3);
+    out.resize(size_t(tw) * th * hdr.channels);
     In in{data + off, data + off + tlen};
-    decode_tile_into(in, rgb_out.data(), tw, 0, 0, int(tw), int(th), ws, nullptr);
+    decode_tile_into(in, out.data(), tw, 0, 0, int(tw), int(th), hdr.channels, ws, nullptr);
     return true;
 }
 

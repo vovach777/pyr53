@@ -1,6 +1,6 @@
 # pyr53
 
-**Fast lossless RGB8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~30–31× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **151 MP/s** in-memory), and **2.0% smaller with ~2.5× faster CLI decode than HALIC 0.7.2**.
+**Fast lossless RGB8 / Gray8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~30–31× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **151 MP/s** in-memory), and **2.0% smaller with ~2.5× faster CLI decode than HALIC 0.7.2**.
 
 | Codec (CLIC 2020 train 59, 1 thread) | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -73,9 +73,9 @@ make && make test
 ## How It Works
 
 ```text
-RGB8 (W × H)
+RGB8 / Gray8 (W × H)
   │
-  ▼  Reversible Color Transform (JPEG 2000 RCT: Y, U, V in int16)
+  ▼  RGB8: JPEG 2000 RCT (Y, U, V in int16)  |  Gray8: 1 plane int16 (no RCT)
   │
   ▼  Reversible Integer 5/3 Wavelet Pyramid (AVX2 + scalar fallback)
   │    ├─ plane area w*h > 16384  ──▶ strided in-place on tile buffer
@@ -105,14 +105,14 @@ All multi-byte integer fields are little-endian.
 
 | Offset | Size | Field | Description |
 |---|---:|---|---|
-| `0` | 4 B | `magic` | `"P53\x01"` (format magic + version byte `1`) |
+| `0` | 4 B | `magic` | `"P53\x01"` (RGB8, 3 channels) or `"P53G"` (Gray8, 1 channel) |
 | `4` | 4 B | `width` | `uint32_t` image width (`>= 1`) |
 | `8` | 4 B | `height` | `uint32_t` image height (`>= 1`) |
 | `12` | 2 B | `tile_size` | `uint16_t`: `0` = whole image (no tile index); `> 0` = `TS × TS` independent tiles |
 | `14` | `4 × nx × ny` B | `tile_sizes[]` | **Present only if `tile_size > 0`:** `uint32_t` byte length of each tile in row-major order (`nx = ceil(W/TS)`, `ny = ceil(H/TS)`) |
 | `payload_offset` | … | `tiles[]` | Independent tile payload(s) in row-major order |
 
-**Format version & compatibility:** byte `3` of the magic (`0x01`) identifies `.p53` v1. Decoders reject unknown version bytes. Any future bitstream change (e.g., 16-bit depth or alpha support) will bump the version byte.
+**Format version & compatibility:** byte `3` of the magic (`0x01` for RGB8, `'G'` for Gray8) identifies `.p53` v1. Decoders reject unknown version bytes. Any future bitstream change (e.g., 16-bit depth or alpha support) will bump the version byte.
 
 ---
 
@@ -135,16 +135,16 @@ make clean
 make OPT="-O3 -DPYR53_SCALAR_ONLY" test
 ```
 
-`test_roundtrip` runs **336 automated checks** across odd/edge dimensions (`1×1`, `2×1`, `5×3`, `17×17`, `33×17`, `60×59`, `128×128`, `256×128`, `200×5`, `5×200`, `701×333`, `1001×776`), flat / gradient / high-entropy noise patterns, `tile_size = 0, 288, 512, 1024`, and `decode_tile()` random-access verification.
+`test_roundtrip` runs **672 automated checks** across both `RGB8` (`channels=3`) and `Gray8` (`channels=1`), odd/edge dimensions (`1×1`, `2×1`, `5×3`, `17×17`, `33×17`, `60×59`, `128×128`, `256×128`, `200×5`, `5×200`, `701×333`, `1001×776`), flat / gradient / high-entropy noise patterns, `tile_size = 0, 288, 512, 1024`, and `decode_tile()` random-access verification.
 
 ---
 
 ## CLI Reference
 
 ```sh
-pyr53 enc [-t TILE_SIZE] [-s] input.ppm output.p53
-pyr53 dec input.p53 output.ppm
-pyr53 bench [-t TILE_SIZE] [-s] [-r REPS] file1.ppm [file2.ppm ...]
+pyr53 enc [-t TILE_SIZE] [-s] input.{ppm,pgm,pnm} output.p53
+pyr53 dec input.p53 output.{ppm,pgm,pnm}
+pyr53 bench [-t TILE_SIZE] [-s] [-r REPS] file1.{ppm,pgm,pnm} [...]
 ```
 
 - `-t N`: tile size in pixels (`0` = whole image with no tile index [default]; e.g. `-t 1024` adds only `+0.12%` size while enabling O(1) tile indexing and faster CLI decode via cache locality).
@@ -158,7 +158,7 @@ pyr53 bench [-t TILE_SIZE] [-s] [-r REPS] file1.ppm [file2.ppm ...]
 ```cpp
 #include "pyr53.h"
 
-// Encode whole image (tile_size = 0) or tiled with uint32 index (e.g. 1024)
+// Encode whole image (tile_size = 0) or tiled with uint32 index (e.g. 1024); pass channels = 1 for Gray8
 std::vector<uint8_t> bitstream = pyr53::encode(rgb.data(), width, height, /*tile_size=*/1024);
 
 // Full-image decode
@@ -178,9 +178,9 @@ if (pyr53::parse_header(bitstream.data(), bitstream.size(), hdr)) {
 
 ## Current Limitations
 
-- **8-bit RGB only:** grayscale, RGBA (alpha), 10–16 bit depths, and chroma subsampling are not supported in v1.
+- **8-bit RGB & Grayscale:** RGBA (alpha), 10–16 bit depths, and chroma subsampling are not supported in v1.
 - **Single-threaded CLI/API:** encoding and decoding currently run on 1 thread. Tiled `.p53` files (`-t 1024` / `-t 512`) already include the `uint32_t` tile-length index and `decode_tile()` API so callers can decode tiles in parallel across threads.
-- **CLI I/O:** the standalone CLI reads/writes binary PPM (`P6`) only.
+- **CLI I/O:** the standalone CLI reads/writes binary PPM (`P6`) and PGM (`P5`).
 
 ---
 

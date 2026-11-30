@@ -1,12 +1,12 @@
-// test_roundtrip.cpp - Automated roundtrip, odd/edge sizes, and random-access tile index verification.
+// test_roundtrip.cpp - Automated roundtrip, odd/edge sizes, and random-access tile index verification (RGB8 + Gray8).
 #include "pyr53.h"
 #include <cstdio>
 #include <cstdint>
 #include <vector>
 
-static std::vector<uint8_t> make_pattern(uint32_t W, uint32_t H, int mode) {
-    std::vector<uint8_t> rgb(size_t(W) * H * 3);
-    uint32_t rng = 0x12345678u ^ (W * 131u + H * 977u + uint32_t(mode) * 17u);
+static std::vector<uint8_t> make_pattern(uint32_t W, uint32_t H, uint8_t channels, int mode) {
+    std::vector<uint8_t> px(size_t(W) * H * channels);
+    uint32_t rng = 0x12345678u ^ (W * 131u + H * 977u + uint32_t(mode) * 17u + uint32_t(channels) * 53u);
     auto next = [&]() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; };
     for (uint32_t y = 0; y < H; ++y) {
         for (uint32_t x = 0; x < W; ++x) {
@@ -20,11 +20,15 @@ static std::vector<uint8_t> make_pattern(uint32_t W, uint32_t H, int mode) {
                 uint32_t v = next();
                 r = uint8_t(v); g = uint8_t(v >> 8); b = uint8_t(v >> 16);
             }
-            size_t off = (size_t(y) * W + x) * 3;
-            rgb[off] = r; rgb[off + 1] = g; rgb[off + 2] = b;
+            size_t off = (size_t(y) * W + x) * channels;
+            if (channels == 1) {
+                px[off] = g;
+            } else {
+                px[off] = r; px[off + 1] = g; px[off + 2] = b;
+            }
         }
     }
-    return rgb;
+    return px;
 }
 
 int main() {
@@ -34,17 +38,19 @@ int main() {
         {64,64}, {128,128}, {256,128}, {200,5}, {5,200}, {701,333}, {1001,776}
     };
     const uint16_t tiles[] = {0, 288, 512, 1024};
+    const uint8_t chs[] = {3, 1};
     int checks = 0;
 
-    for (auto s : sizes) {
+    for (uint8_t ch : chs) {
+      for (auto s : sizes) {
         for (int mode = 0; mode < 3; ++mode) {
-            auto rgb = make_pattern(s.w, s.h, mode);
+            auto px = make_pattern(s.w, s.h, ch, mode);
             for (uint16_t ts : tiles) {
               for (bool strong : {false, true}) {
-                auto enc = pyr53::encode(rgb.data(), s.w, s.h, ts, nullptr, strong);
+                auto enc = pyr53::encode(px.data(), s.w, s.h, ts, nullptr, strong, ch);
                 pyr53::Header hdr;
-                if (!pyr53::parse_header(enc.data(), enc.size(), hdr)) {
-                    fprintf(stderr, "FAIL parse_header %ux%u mode=%d ts=%u\n", s.w, s.h, mode, ts);
+                if (!pyr53::parse_header(enc.data(), enc.size(), hdr) || hdr.channels != ch) {
+                    fprintf(stderr, "FAIL parse_header %ux%ux%u mode=%d ts=%u\n", s.w, s.h, unsigned(ch), mode, ts);
                     return 1;
                 }
                 if (ts == 0 && !hdr.tile_sizes.empty()) {
@@ -55,22 +61,24 @@ int main() {
                 }
                 uint32_t dw = 0, dh = 0;
                 auto dec = pyr53::decode(enc.data(), enc.size(), dw, dh);
-                if (dw != s.w || dh != s.h || dec != rgb) {
-                    fprintf(stderr, "FAIL roundtrip %ux%u mode=%d ts=%u\n", s.w, s.h, mode, ts);
+                if (dw != s.w || dh != s.h || dec != px) {
+                    fprintf(stderr, "FAIL roundtrip %ux%ux%u mode=%d ts=%u strong=%d\n",
+                            s.w, s.h, unsigned(ch), mode, ts, int(strong));
                     return 1;
                 }
                 // Verify random-access decode_tile on last tile
                 uint32_t last_idx = hdr.nx * hdr.ny - 1;
-                std::vector<uint8_t> trgb; uint32_t tw = 0, th = 0;
-                if (!pyr53::decode_tile(enc.data(), enc.size(), hdr, last_idx, trgb, tw, th)) {
-                    fprintf(stderr, "FAIL decode_tile %ux%u ts=%u\n", s.w, s.h, ts); return 1;
+                std::vector<uint8_t> tpx; uint32_t tw = 0, th = 0;
+                if (!pyr53::decode_tile(enc.data(), enc.size(), hdr, last_idx, tpx, tw, th)) {
+                    fprintf(stderr, "FAIL decode_tile %ux%ux%u ts=%u\n", s.w, s.h, unsigned(ch), ts); return 1;
                 }
                 uint32_t tx = last_idx % hdr.nx, ty = last_idx / hdr.nx;
                 uint32_t x0 = ts ? tx * ts : 0, y0 = ts ? ty * ts : 0;
                 for (uint32_t y = 0; y < th; ++y) {
-                    for (uint32_t x = 0; x < tw * 3; ++x) {
-                        if (trgb[size_t(y) * tw * 3 + x] != rgb[(size_t(y0 + y) * s.w + x0) * 3 + x]) {
-                            fprintf(stderr, "FAIL decode_tile pixel mismatch %ux%u ts=%u\n", s.w, s.h, ts);
+                    for (uint32_t x = 0; x < tw * ch; ++x) {
+                        if (tpx[size_t(y) * tw * ch + x] != px[(size_t(y0 + y) * s.w + x0) * ch + x]) {
+                            fprintf(stderr, "FAIL decode_tile pixel mismatch %ux%ux%u ts=%u\n",
+                                    s.w, s.h, unsigned(ch), ts);
                             return 1;
                         }
                     }
@@ -79,6 +87,7 @@ int main() {
               }
             }
         }
+      }
     }
     printf("ALL %d ROUNDTRIP + TILE RANDOM-ACCESS CHECKS PASSED!\n", checks);
     return 0;
