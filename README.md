@@ -70,6 +70,39 @@ make && make test
 
 ---
 
+### CLIC 2021, full set (585 images) — Ryzen 9 9900X
+
+Single clean session on the whole CLIC 2020 Professional Train set (the set the upstream
+benchmark calls CLIC2021): **585 images, 1363.9 Mpx, 4.09 GB**, one thread, `taskset`-pinned,
+warm cache, every row verified pixel-exact (`585/585`). Reproduce with
+[vovach777/Image-Compression-Benchmark](https://github.com/vovach777/Image-Compression-Benchmark).
+
+
+The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
+`professional_train_2020_p6`, 585 images, 4.09 GB of PPM). Every row verified pixel-exact
+(**585/585** for all 12 codecs).
+
+`585 files`, `1363.9 Mpx`, `4091.8 MB` of pixels, single thread, `taskset`-pinned, warm cache.
+
+| Codec | Bytes | bpp | vs PNG | vs J2K | enc s | enc MP/s | dec s | dec MP/s | ok/total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| JPEG XL -e7 | 1343487884 | 7.8800 | -29.8% | -8.75% | 712.32 | 1.9 | 141.31 | 9.7 | 585/585 |
+| pyr53 -s -t 0 | 1444615807 | 8.4732 | -24.5% | -1.88% | 9.16 | 148.9 | 8.04 | 169.6 | 585/585 |
+| pyr53 -t 0 | 1451438299 | 8.5132 | -24.2% | -1.42% | 8.85 | 154.1 | 7.06 | 193.3 | 585/585 |
+| pyr53 -t 1024 | 1452934449 | 8.5220 | -24.1% | -1.32% | 9.04 | 150.8 | 7.49 | 182.1 | 585/585 |
+| PALIC-2 .pln | 1471694037 | 8.6320 | -23.1% | -0.04% | 8.80 | 155.0 | 9.23 | 147.8 | 585/585 |
+| OpenJPEG J2K 5/3 | 1472322726 | 8.6357 | -23.1% | +0.00% | 228.90 | 6.0 | 196.67 | 6.9 | 585/585 |
+| HALIC 0.7.2 | 1473482676 | 8.6425 | -23.0% | +0.08% | 7.63 | 178.8 | 15.68 | 87.0 | 585/585 |
+| WebP lossless | 1485361628 | 8.7122 | -22.4% | +0.89% | 563.05 | 2.4 | 257.78 | 5.3 | 585/585 |
+| HALIC 0.7.2 FAST | 1537725512 | 9.0193 | -19.7% | +4.44% | 5.60 | 243.7 | 15.48 | 88.1 | 585/585 |
+| OpenJPH HTJ2K | 1579715893 | 9.2656 | -17.5% | +7.29% | 22.47 | 60.7 | 11.83 | 115.3 | 585/585 |
+| JPEG XL -e1 | 1654046545 | 9.7016 | -13.6% | +12.34% | 5.93 | 230.0 | 23.65 | 57.7 | 585/585 |
+| PNG optipng -o2 | 1914067253 | 11.2267 | +0.0% | +30.00% | 2423.58 | 0.6 | 18.58 | 73.4 | 585/585 |
+
+`pyr53 -t 0` is **1.42% smaller than OpenJPEG J2K and 24.2% smaller than PNG**, decoding at
+**193 MP/s — 28x the J2K decoder and 2.2x HALIC 0.7.2**. Only `JPEG XL -e7` is smaller
+(-7.4% vs `pyr53`) and it spends 712 s on encode where `pyr53` needs 8.9 s.
+
 ## How It Works
 
 ```text
@@ -195,6 +228,7 @@ See **[`docs/API.md`](docs/API.md)** for full C++17 library documentation (CMake
 - [llcomp](https://github.com/vovach777/llcomp) — lossless image compression research & prototypes
 - [plt2](https://github.com/vovach777/plt2) — PALIC-2 lossless codec
 - [clic-palic2](https://github.com/vovach777/clic-palic2) — CLIC 2020 professional corpus mirror in `.pln`
+- [Image-Compression-Benchmark](https://github.com/vovach777/Image-Compression-Benchmark) — Linux single-threaded benchmark runner used for the CLIC 2021 numbers above
 
 ---
 
