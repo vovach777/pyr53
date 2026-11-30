@@ -1,7 +1,7 @@
 // pyr53.cpp - Clean standalone lossless image codec (base v3):
 //   - RCT + reversible integer 5/3 wavelet (AVX2 + portable scalar fallback)
 //   - Compact L1d in-place 5/3 tail when plane area w*h <= 16384 (<= 32 KiB)
-//   - Main detail bands: QUADCTX=1 (8 parent-smoothed 2x2 quad classes, TL <= 10, 4-lane dynamic FSE4)
+//   - Main detail bands: QUADCTX=1 (8 parent-smoothed 2x2 quad classes, TL <= 12, 4-lane dynamic FSE4)
 //   - LL thumbnail (w*h <= 4096): 5/3(<=4) + integer Haar(->1x1) + 2B DC + e25 1-class dynamic FSE4 (TL <= 8) + raw mantissas
 //   - Container .p53 v1 ("P53\x01"): default whole-image (tile_size=0, no index); tiled (tile_size>0) with uint32 tile-length index.
 
@@ -558,7 +558,7 @@ static void dec_ll(In& in, int16_t* P, int W, const BandIP& b, LLWork& st) {
     for (int y = 0; y < bh; ++y) memcpy(brow(P, W, b, y), st.buf.data() + size_t(y) * sw, size_t(bw) * 2);
 }
 
-// ---- Detail subband coder: QUADCTX=1 (3x3-smoothed parent map -> 2x2 quad classes -> 4-lane FSE4 TL<=10) ----
+// ---- Detail subband coder: QUADCTX=1 (3x3-smoothed parent map -> 2x2 quad classes -> 4-lane FSE4 TL<=12) ----
 struct ParCache {
     int W = 0, H = 0, pi = -1;
     size_t pg = 0;
@@ -713,8 +713,6 @@ static void enc_detail(Out& o, const int16_t* P, int pi, int W, int H,
     dw.cnt.assign(size_t(nc) * 1024, 0);
     unsigned nk[16] = {0}, mx[16] = {0};
     const bool even_w = (w & 1) == 0;
-    const size_t nq_even = even_w ? (size_t(w >> 1) * size_t(h >> 1)) : 0;
-    (void)nq_even;
 
     size_t k = 0, qi = 0;
     uint16_t* __restrict zp = dw.z;

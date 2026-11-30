@@ -1,6 +1,6 @@
 # pyr53
 
-**Fast lossless RGB8 / Gray8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~30–31× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **151 MP/s** in-memory), and **2.0% smaller with ~2.5× faster CLI decode than HALIC 0.7.2**.
+**Fast lossless RGB8 / Gray8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~28× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **136 MP/s** in-memory), and **2.0% smaller with ~2.3× faster CLI decode than HALIC 0.7.2**.
 
 | Codec (CLIC 2020 train 59, 1 thread) | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -135,7 +135,7 @@ make clean
 make OPT="-O3 -DPYR53_SCALAR_ONLY" test
 ```
 
-`test_roundtrip` runs **672 automated checks** across both `RGB8` (`channels=3`) and `Gray8` (`channels=1`), odd/edge dimensions (`1×1`, `2×1`, `5×3`, `17×17`, `33×17`, `60×59`, `128×128`, `256×128`, `200×5`, `5×200`, `701×333`, `1001×776`), flat / gradient / high-entropy noise patterns, `tile_size = 0, 288, 512, 1024`, and `decode_tile()` random-access verification.
+`test_roundtrip` runs **673 automated checks** across both `RGB8` (`channels=3`) and `Gray8` (`channels=1`), odd/edge dimensions (`1×1`, `2×1`, `5×3`, `17×17`, `33×17`, `60×59`, `128×128`, `256×128`, `200×5`, `5×200`, `701×333`, `1001×776`), flat / gradient / high-entropy noise patterns, `tile_size = 0, 288, 512, 1024`, and `decode_tile()` random-access verification.
 
 ---
 
