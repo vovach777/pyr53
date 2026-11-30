@@ -1,19 +1,22 @@
 # pyr53
 
-**Fast, zero-table lossless RGB8 image codec** combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **smaller and ~44× faster to decode than OpenJPEG JPEG 2000 lossless**, and **faster to decode than QOI at 35% smaller file size**.
+**Fast lossless RGB8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~21–24× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **151 MP/s** in-memory), and **2.0% smaller with ~1.7–2.0× faster CLI decode than HALIC 0.7.2**.
 
-| Codec (12 CLIC valid, 1 thread) | Bytes | bpp | vs OpenJPEG J2K | enc MP/s | dec MP/s |
-|---|---:|---:|---:|---:|---:|
-| **`pyr53` (whole, default)** | **32,708,638** | **9.005** | **−1.13%** | **95.8** | **150.1** |
-| **`pyr53` (`-t 1024`, tiled)** | **32,744,692** | **9.015** | **−1.02%** | **92.8** | **141.8** |
-| PALIC-2 (`.pln`, 288×288) | 32,942,571 | 9.069 | −0.42% | 185.7 | 82.3 |
-| WebP 1.2 (`-lossless`) | 32,802,254 | 9.030 | −0.85% | 1.7 | 35.1 |
-| OpenJPEG 2.5 (J2K 5/3) | 33,082,113 | 9.108 | 0.00% | 2.9 | 3.4 |
-| OpenJPH 0.9 (HTJ2K 5/3) | 35,530,574 | 9.782 | +7.40% | 16.3 | 44.2 |
-| JPEG XL 0.7 (`-d 0 -e 1`) | 36,890,821 | 10.156 | +11.51% | 10.1 | 20.3 |
-| JPEG XL 0.7 (`-d 0 -e 7`) | 30,015,198 | 8.263 | −9.27% | 0.4 | 6.2 |
-| PNG (`optipng -o2`) | 42,806,844 | 11.785 | +29.40% | 0.3 | 34.7 |
-| QOI | 50,232,855 | 13.829 | +51.84% | 102.1 | 142.5 |
+| Codec (CLIC 2020 train 59, 1 thread) | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
+|---|---:|---:|---:|---:|---:|---:|---|
+| PNG (as distributed) | 185,624,592 | 11.611 | 0.00% | +35.93% | — | — | original |
+| **`pyr53` (`-t 0`, whole, default)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **54.7** | **75.7** | CLI |
+| **`pyr53` (`-t 0`, whole, in-memory)** | **134,269,696** | **8.398** | **−27.67%** | **−1.68%** | **95.9** | **151.1** | in-memory |
+| **`pyr53` (`-t 1024`, tiled)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **61.9** | **87.5** | CLI |
+| **`pyr53` (`-t 1024`, tiled, in-memory)** | **134,435,020** | **8.409** | **−27.58%** | **−1.56%** | **93.0** | **141.5** | in-memory |
+| OpenJPEG 2.5.0 (J2K 5/3) | 136,560,104 | 8.542 | −26.43% | 0.00% | 3.05 | 3.60 | CLI |
+| PALIC-2 (`.pln`, 288×288) | 136,578,873 | 8.543 | −26.42% | +0.01% | 67.6 | 84.4 | CLI |
+| HALIC 0.7.2 *(closed-source binary)* | 136,999,031 | 8.569 | −26.20% | +0.32% | 76.3 | 43.7 | CLI |
+| WebP 1.2.4 (`-lossless`) | 137,726,646 | 8.615 | −25.80% | +0.85% | 1.69 | 35.8 | CLI |
+| HALIC 0.7.2 FAST *(closed-source binary)* | 142,460,850 | 8.911 | −23.25% | +4.32% | 107.9 | 49.3 | CLI |
+| OpenJPH 0.9.0 (HTJ2K 5/3) | 146,355,278 | 9.154 | −21.16% | +7.17% | 16.6 | 43.9 | CLI |
+| JPEG XL 0.7.0 (`-d 0 -e 1`) | 154,313,418 | 9.652 | −16.87% | +13.00% | 9.84 | 19.7 | CLI |
+| JPEG XL 0.7.0 (`-d 0 -e 7`) | 123,303,402 | 7.712 | −33.57% | −9.71% | 0.38 | 5.71 | CLI |
 
 Quick start:
 
@@ -27,26 +30,41 @@ make && make test
 
 ## Benchmarks & Methodology
 
-- **Dataset:** 12 photographic images from the [CLIC 2020 Professional Validation](https://compression.cc/) set (`29,059,261` pixels total; RGB8 PPM P6, lossless roundtrip verified on every file).
+- **Primary dataset (`train 59`):** 59 photographic RGB8 images (`127,901,170` pixels) — every 10th image (`ls color/*.pln | sort | awk 'NR%10==1'`) from the [CLIC 2020 Professional Train](https://compression.cc/) set as mirrored in [clic-palic2](https://github.com/vovach777/clic-palic2), unpacked losslessly to PPM P6 with `palic-2`. Reference row **PNG (as distributed)** is the exact byte sum of the original 59 PNG files in `professional_train_2020.zip` (`185,624,592 B`).
+- **Secondary dataset (`valid 12`):** 12 images (`29,059,261` pixels) from CLIC 2020 Professional Validation (`PNG as distributed = 43,869,921 B`).
 - **Machine:** Intel Xeon Platinum 8481C (L1d 48 KiB, L2 2 MiB), Linux x86_64, `g++ 12.2.0 -O3 -march=native -std=c++17`, **single-threaded**.
-- **File sizes:** measured on **actual `.p53` files** including the 14-byte header and (when tiled) the `uint32_t` tile-length index.
-- **Timing note:** `pyr53`, `QOI`, and `PALIC-2` are timed in-memory (best of 5 runs); `opj_compress`, `ojph_compress`, `cjxl`, `cwebp`, and `optipng` are timed end-to-end as CLI processes (including file I/O).
+- **Measurement:**
+  - All `CLI` rows time the full encode/decode process with files on disk (1 pass per image; pixel-exact lossless roundtrip verified for `pyr53` and `HALIC 0.7.2` — `59/59` and `12/12` `ok`, `0` failures).
+  - `in-memory` rows use `./pyr53 bench -r 3` (best of 3 runs in RAM, excluding disk I/O).
+  - `.p53` byte counts are **actual file sizes** including the 14-byte header and (for `-t 1024`) the `uint32_t` tile-length index.
+  - Note: `libjxl` is Debian 12's packaged `0.7.0` (newer `0.11.x` was not built in this sandbox).
 
-### Detailed Results (12 CLIC 2020 Professional Valid, 1 thread)
+### Commands & Versions
 
-| Codec | Version & Command | Total Bytes | bpp | enc MP/s | dec MP/s |
-|---|---|---:|---:|---:|---:|
-| **`pyr53` (`-t 0`, default)** | `./pyr53 bench -t 0 -r 5 *.ppm` | **32,708,638** | **9.0047** | **95.8** | **150.1** |
-| **`pyr53` (`-t 1024`)** | `./pyr53 bench -t 1024 -r 5 *.ppm` | **32,744,692** | **9.0146** | **92.8** | **141.8** |
-| `pyr53` (`-t 512`) | `./pyr53 bench -t 512 -r 5 *.ppm` | 32,906,518 | 9.0591 | 80.6 | 118.5 |
-| PALIC-2 (`palic-2r`) | `palic-2r bench <dir> -r 5` (`288×288` tiles) | 32,942,571 | 9.0691 | 185.7 | 82.3 |
-| OpenJPEG | `2.5.0`: `opj_compress -i in.ppm -o out.j2k -threads 1` | 33,082,113 | 9.1075 | 2.90 | 3.42 |
-| OpenJPH (HTJ2K) | `0.9.0`: `ojph_compress -i in.ppm -o out.j2c -reversible true` | 35,530,574 | 9.7815 | 16.29 | 44.16 |
-| JPEG XL (`-e 1`) | `0.7.0`: `cjxl in.ppm out.jxl -d 0 -e 1 --num_threads=0` | 36,890,821 | 10.1560 | 10.10 | 20.28 |
-| JPEG XL (`-e 7`) | `0.7.0`: `cjxl in.ppm out.jxl -d 0 -e 7 --num_threads=0` | 30,015,198 | 8.2632 | 0.36 | 6.17 |
-| WebP lossless | `1.2.4`: `cwebp -lossless in.png -o out.webp` / `dwebp -ppm` | 32,802,254 | 9.0304 | 1.74 | 35.09 |
-| PNG (`optipng`) | `0.7.7`: `optipng -o2` (decode via Pillow / libpng) | 42,806,844 | 11.7847 | 0.31 | 34.65 |
-| QOI | upstream `qoi.h`, in-memory C bench (`-O3 -march=native`) | 50,232,855 | 13.8291 | 102.1 | 142.5 |
+- **`pyr53`**: `./pyr53 enc -t 0 in.ppm out.p53` / `./pyr53 dec out.p53 dec.ppm` (and `-t 1024`; in-memory via `./pyr53 bench`)
+- **PALIC-2 (`.pln`)**: `palic-2-linux-x86_64-v3 c in.ppm out.pln` / `d out.pln dec.ppm` (from [clic-palic2](https://github.com/vovach777/clic-palic2), 288×288 tiles, per-tile FSE, no trained tables)
+- **OpenJPEG `2.5.0`**: `opj_compress -i in.ppm -o out.j2k -threads 1` / `opj_decompress -i out.j2k -o dec.ppm -threads 1`
+- **OpenJPH `0.9.0`**: `ojph_compress -i in.ppm -o out.j2c -reversible true` / `ojph_expand -i out.j2c -o dec.ppm`
+- **JPEG XL `0.7.0`**: `cjxl in.ppm out.jxl -d 0 -e 1 --num_threads=0` (and `-e 7`) / `djxl out.jxl dec.ppm --num_threads=0`
+- **WebP `1.2.4`**: `cwebp -lossless in.png -o out.webp` / `dwebp out.webp -ppm -o dec.ppm`
+- **HALIC `0.7.2`** *(closed-source binary, Linux x64 AVX2 static)*: `HALIC_ENCODE_0.7.2` / `HALIC_DECODE_0.7.2` (and `FAST` binaries)
+
+### Secondary Set: 12 CLIC 2020 Professional Valid (`29,059,261 px`, 1 thread)
+
+| Codec | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
+|---|---:|---:|---:|---:|---:|---:|---|
+| PNG (as distributed) | 43,869,921 | 12.077 | 0.00% | +32.61% | — | — | original |
+| **`pyr53` (`-t 0`, default)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **53.1** | **73.5** | CLI |
+| **`pyr53` (`-t 0`, in-memory)** | **32,708,638** | **9.005** | **−25.44%** | **−1.13%** | **96.0** | **151.9** | in-memory |
+| **`pyr53` (`-t 1024`, tiled)** | **32,744,692** | **9.015** | **−25.36%** | **−1.02%** | **61.6** | **88.8** | CLI |
+| WebP 1.2.4 (`-lossless`) | 32,802,254 | 9.030 | −25.23% | −0.85% | 1.66 | 35.0 | CLI |
+| HALIC 0.7.2 *(closed-source binary)* | 33,002,961 | 9.086 | −24.77% | −0.24% | 75.3 | 43.6 | CLI |
+| PALIC-2 (`.pln`, 288×288) | 33,020,599 | 9.091 | −24.73% | −0.19% | 65.8 | 77.7 | CLI |
+| OpenJPEG 2.5.0 (J2K 5/3) | 33,082,113 | 9.107 | −24.59% | 0.00% | 2.90 | 3.42 | CLI |
+| HALIC 0.7.2 FAST *(closed-source binary)* | 34,598,579 | 9.525 | −21.13% | +4.58% | 106.7 | 49.2 | CLI |
+| OpenJPH 0.9.0 (HTJ2K 5/3) | 35,530,574 | 9.782 | −19.01% | +7.40% | 16.4 | 44.2 | CLI |
+| JPEG XL 0.7.0 (`-d 0 -e 1`) | 36,890,821 | 10.156 | −15.91% | +11.51% | 9.27 | 20.1 | CLI |
+| JPEG XL 0.7.0 (`-d 0 -e 7`) | 30,015,198 | 8.263 | −31.58% | −9.27% | 0.36 | 6.17 | CLI |
 
 ---
 
@@ -68,14 +86,14 @@ RGB8 (W × H)
   └── Coarsest LL Thumbnail (w*h <= 4096, ≤ 8 KiB/plane)
         └─ 5/3 down to min(w, h) ≤ 4 ─▶ reversible integer Haar to 1×1 + 2-byte DC
            └─ 25-symbol half-octave exponent alphabet (e25) in 1-class 4-lane FSE
-              (tableLog ≤ 8) + raw LSB mantissa bits (zero static tables)
+              (tableLog ≤ 8) + raw LSB mantissa bits (no trained/static tables)
 ```
 
 Where the speed and compression come from:
 - **Zero left-neighbor dependencies in entropy coding:** every 2×2 quad of detail coefficients shares a single context class computed from the already-decoded coarser parent level (3×3 cross-smoothed across HL/LH/HH). All 4 corners of the quad decode in parallel across 4 independent FSE lanes from one shared table pointer, with signed un-zigzag pre-folded into each 32-bit decode-table entry.
-- **L1d in-place wavelet tail (`w * h <= 16384`):** at deep pyramid levels, strided row steps (`W << l`) hit 32–64 KiB power-of-two L1d set aliasing and TLB misses. Packing the plane into a dense L1d buffer with stride padding (`+8` samples on multiples of 64) speeds up the lower 5/3 levels by ~2×.
-- **Zero-table `e25` thumbnail coding (`w * h <= 4096`):** stopping the main pyramid by plane area keeps thumbnail size bounded at ≤ 8 KiB regardless of aspect ratio. Decomposing the thumbnail down to a single 2-byte DC via 5/3 + reversible integer Haar (works on arbitrary non-square rectangles) and coding zigzag magnitudes as 25 half-octave exponent symbols (`0..4` exact, higher values split into exponent + raw mantissa bits) shrinks the FSE frequency header ~15× and fits the decode table in ≤ 1 KiB of L1d.
-- **No static trained tables:** every stream builds its own dynamic FSE table from the image/tile itself — zero corpus bias and zero static lookup bloat.
+- **Compact L1d in-place wavelet tail (`w * h <= 16384`):** at deep pyramid levels, strided row steps (`W << l`) hit 32–64 KiB power-of-two L1d set aliasing and TLB misses. Packing the plane into a dense L1d buffer with stride padding (`+8` samples on multiples of 64) cuts the lower-level 5/3 transform time roughly in half (microbenchmark: `78.1 → 38.3 µs` on `128×86`, `120.6 → 55.2 µs` on `128×128`) and improves overall in-memory decode speed (`150.5 → 155.6 MP/s` vs the prior strided baseline).
+- **Area-bounded `e25` thumbnail coding (`w * h <= 4096`):** stopping the main pyramid by plane area keeps thumbnail size bounded at ≤ 8 KiB regardless of aspect ratio. Decomposing the thumbnail down to a single 2-byte DC via 5/3 + reversible integer Haar (works on arbitrary non-square rectangles) and coding zigzag magnitudes as 25 half-octave exponent symbols (`0..4` exact, higher values split into exponent + raw mantissa bits) keeps the FSE frequency header tiny (~12–15 B) and the decode table ≤ 1 KiB in L1d.
+- **No trained or static tables:** every stream builds its own dynamic FSE table from the image/tile itself — zero corpus overfitting and zero static lookup bloat.
 
 ---
 
@@ -92,7 +110,7 @@ All multi-byte integer fields are little-endian.
 | `14` | `4 × nx × ny` B | `tile_sizes[]` | **Present only if `tile_size > 0`:** `uint32_t` byte length of each tile in row-major order (`nx = ceil(W/TS)`, `ny = ceil(H/TS)`) |
 | `payload_offset` | … | `tiles[]` | Independent tile payload(s) in row-major order |
 
-**Format version & compatibility:** byte `3` of the magic (`0x01`) identifies `.p53` v1. Decoders must reject unknown version bytes. Any future bitstream change (e.g., 16-bit depth or alpha support) will bump the version byte.
+**Format version & compatibility:** byte `3` of the magic (`0x01`) identifies `.p53` v1. Decoders reject unknown version bytes. Any future bitstream change (e.g., 16-bit depth or alpha support) will bump the version byte.
 
 ---
 
@@ -127,7 +145,7 @@ pyr53 dec input.p53 output.ppm
 pyr53 bench [-t TILE_SIZE] [-r REPS] file1.ppm [file2.ppm ...]
 ```
 
-- `-t N`: tile size in pixels (`0` = whole image with no tile index [default]; e.g. `-t 1024` for `+0.11%` size with O(1) tile indexing, or `-t 512` for tighter per-tile RAM).
+- `-t N`: tile size in pixels (`0` = whole image with no tile index [default]; e.g. `-t 1024` adds only `+0.12%` size while enabling O(1) tile indexing and faster CLI decode via cache locality).
 - `-r N`: benchmark repetitions per image (default `5`, reports best-of-N).
 
 ---
@@ -168,6 +186,7 @@ if (pyr53::parse_header(bitstream.data(), bitstream.size(), hdr)) {
 `pyr53` was developed in the [vovach777](https://github.com/vovach777) compression research lab alongside:
 - [llcomp](https://github.com/vovach777/llcomp) — lossless image compression research & prototypes
 - [plt2](https://github.com/vovach777/plt2) — PALIC-2 lossless codec
+- [clic-palic2](https://github.com/vovach777/clic-palic2) — CLIC 2020 professional corpus mirror in `.pln`
 
 ---
 
