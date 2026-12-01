@@ -146,7 +146,7 @@ public:
         int fd = ::open(path, O_RDONLY);
         if (fd < 0) return false;
         struct stat st;
-        if (fstat(fd, &st) != 0 || st.st_size <= 0) { ::close(fd); return false; }
+        if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) { ::close(fd); return false; }
         size_t len = size_t(st.st_size);
         void* p = mmap(nullptr, len, PROT_READ, MAP_PRIVATE, fd, 0);
         ::close(fd);
