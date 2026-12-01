@@ -75,7 +75,9 @@ make && make test
 Single clean session on the whole CLIC 2020 Professional Train set (the set the upstream
 benchmark calls CLIC2021): **585 images, 1363.9 Mpx, 4.09 GB**, one thread, `taskset`-pinned,
 warm cache, every row verified pixel-exact (`585/585`). Reproduce with
-[vovach777/Image-Compression-Benchmark](https://github.com/vovach777/Image-Compression-Benchmark).
+[vovach777/Image-Compression-Benchmark](https://github.com/vovach777/Image-Compression-Benchmark);
+the two-panel size/speed plot is
+[`plot/CLIC2021.png`](https://github.com/vovach777/Image-Compression-Benchmark/blob/main/plot/CLIC2021.png).
 
 
 The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
