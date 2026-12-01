@@ -1,6 +1,6 @@
 # pyr53
 
-**Fast lossless RGB8 / Gray8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~28× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **136 MP/s** in-memory), and **2.0% smaller with ~2.3× faster CLI decode than HALIC 0.7.2**.
+**Fast lossless RGB8 / Gray8 photographic image codec** with **no trained/static tables**, combining a reversible integer 5/3 wavelet pyramid with 4-lane context-switched Finite State Entropy (FSE) — **27.7% smaller than PNG as distributed**, **1.7% smaller and ~30× faster to decode than OpenJPEG JPEG 2000 lossless** (same CLI measurement; **136 MP/s** in-memory), and **2.0% smaller with ~2.4× faster CLI decode than HALIC 0.7.2**.
 
 | Codec (CLIC 2020 train 59, 1 thread) | Bytes | bpp | vs PNG | vs J2K | enc MP/s | dec MP/s | Method |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -78,6 +78,8 @@ warm cache, every row verified pixel-exact (`585/585`). Reproduce with
 [vovach777/Image-Compression-Benchmark](https://github.com/vovach777/Image-Compression-Benchmark);
 the two-panel size/speed plot is
 [`plot/CLIC2021.png`](https://github.com/vovach777/Image-Compression-Benchmark/blob/main/plot/CLIC2021.png).
+Both `pyr53` and `PALIC-2` rows were measured with **clang++ 21.1.8** builds; compressed
+sizes are byte-identical to earlier gcc builds, only the timings differ.
 
 
 The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
@@ -89,10 +91,10 @@ The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
 | Codec | Bytes | bpp | vs PNG | vs J2K | enc s | enc MP/s | dec s | dec MP/s | ok/total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | JPEG XL -e7 | 1343487884 | 7.8800 | -29.8% | -8.75% | 712.32 | 1.9 | 141.31 | 9.7 | 585/585 |
-| pyr53 -s -t 0 | 1444615807 | 8.4732 | -24.5% | -1.88% | 9.16 | 148.9 | 8.04 | 169.6 | 585/585 |
-| pyr53 -t 0 | 1451438299 | 8.5132 | -24.2% | -1.42% | 8.85 | 154.1 | 7.06 | 193.3 | 585/585 |
-| pyr53 -t 1024 | 1452934449 | 8.5220 | -24.1% | -1.32% | 9.04 | 150.8 | 7.49 | 182.1 | 585/585 |
-| PALIC-2 .pln | 1471694037 | 8.6320 | -23.1% | -0.04% | 8.80 | 155.0 | 9.23 | 147.8 | 585/585 |
+| pyr53 -s -t 0 | 1444615807 | 8.4732 | -24.5% | -1.88% | 9.00 | 151.6 | 7.77 | 175.6 | 585/585 |
+| pyr53 -t 0 | 1451438299 | 8.5132 | -24.2% | -1.42% | 8.65 | 157.6 | 6.61 | 206.4 | 585/585 |
+| pyr53 -t 1024 | 1452934449 | 8.5220 | -24.1% | -1.32% | 8.81 | 154.7 | 7.04 | 193.9 | 585/585 |
+| PALIC-2 .pln | 1471694037 | 8.6320 | -23.1% | -0.04% | 8.65 | 157.7 | 9.28 | 146.9 | 585/585 |
 | OpenJPEG J2K 5/3 | 1472322726 | 8.6357 | -23.1% | +0.00% | 228.90 | 6.0 | 196.67 | 6.9 | 585/585 |
 | HALIC 0.7.2 | 1473482676 | 8.6425 | -23.0% | +0.08% | 7.63 | 178.8 | 15.68 | 87.0 | 585/585 |
 | WebP lossless | 1485361628 | 8.7122 | -22.4% | +0.89% | 563.05 | 2.4 | 257.78 | 5.3 | 585/585 |
@@ -102,8 +104,8 @@ The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
 | PNG optipng -o2 | 1914067253 | 11.2267 | +0.0% | +30.00% | 2423.58 | 0.6 | 18.58 | 73.4 | 585/585 |
 
 `pyr53 -t 0` is **1.42% smaller than OpenJPEG J2K and 24.2% smaller than PNG**, decoding at
-**193 MP/s — 28x the J2K decoder and 2.2x HALIC 0.7.2**. Only `JPEG XL -e7` is smaller
-(-7.4% vs `pyr53`) and it spends 712 s on encode where `pyr53` needs 8.9 s.
+**206 MP/s — 30x the J2K decoder and 2.4x HALIC 0.7.2**. Only `JPEG XL -e7` is smaller
+(-7.4% vs `pyr53`) and it spends 712 s on encode where `pyr53` needs 8.7 s.
 
 ## How It Works
 
