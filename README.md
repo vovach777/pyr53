@@ -80,7 +80,8 @@ the two-panel size/speed plot is
 [`plot/CLIC2021.png`](https://github.com/vovach777/Image-Compression-Benchmark/blob/main/plot/CLIC2021.png).
 All rows of this lab (`pyr53`, `PALIC`, `PALIC-2`, the `fNBLI` fork) were measured with
 **clang++ 21.1.8 `-march=x86-64-v3`** builds in a single session on 2026-12-02 — one row after
-another, so the seconds are comparable. Compressed sizes are byte-identical to earlier gcc and
+another, so the seconds are comparable (the `fNBLI` row was re-measured after the fork gained
+an AVX2 check, `bae8fc8`; its bytes did not change). Compressed sizes are byte-identical to earlier gcc and
 `-march=native` builds (verified byte by byte on CLIC 2021); only the timings differ. The bench
 also carries `fNBLI upstream (g++)` and `fNBLI fork (g++)` rows to separate the fork's gain from
 the compiler's; this table keeps only the fastest of the three.
@@ -93,7 +94,7 @@ The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
 
 | Codec | Bytes | bpp | vs PNG | vs J2K | enc s | enc MP/s | dec s | dec MP/s | ok/total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| fNBLI 0.4 (lab fork, clang) | 1337587020 | 7.8454 | -30.1% | -9.15% | 15.92 | 85.7 | 15.34 | 88.9 | 585/585 |
+| fNBLI 0.4 (lab fork, clang) | 1337587020 | 7.8454 | -30.1% | -9.15% | 15.97 | 85.4 | 15.43 | 88.4 | 585/585 |
 | JPEG XL -e7 | 1343487884 | 7.8800 | -29.8% | -8.75% | 714.06 | 1.9 | 141.54 | 9.6 | 585/585 |
 | pyr53 -s -t 0 | 1444615807 | 8.4732 | -24.5% | -1.88% | 9.45 | 144.4 | 8.25 | 165.4 | 585/585 |
 | pyr53 -t 0 | 1451438299 | 8.5132 | -24.2% | -1.42% | 9.15 | 149.1 | 7.12 | 191.7 | 585/585 |
@@ -110,7 +111,7 @@ The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
 
 `pyr53 -t 0` is **1.42% smaller than OpenJPEG J2K and 24.2% smaller than PNG**, decoding at
 **192 MP/s — 27.8x the J2K decoder and 2.2x HALIC 0.7.2**, while encoding at 149 MP/s. Only two
-rows are smaller: `fNBLI` (-7.9% vs `pyr53`, 15.9 s to encode) and `JPEG XL -e7` (-7.4%,
+rows are smaller: `fNBLI` (-7.9% vs `pyr53`, 16.0 s to encode) and `JPEG XL -e7` (-7.4%,
 714 s — 78x what `pyr53` needs). Against `PALIC-2` the margin is 1.4% of bytes with a 28%
 faster decode.
 
