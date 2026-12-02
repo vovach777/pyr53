@@ -78,34 +78,41 @@ warm cache, every row verified pixel-exact (`585/585`). Reproduce with
 [vovach777/Image-Compression-Benchmark](https://github.com/vovach777/Image-Compression-Benchmark);
 the two-panel size/speed plot is
 [`plot/CLIC2021.png`](https://github.com/vovach777/Image-Compression-Benchmark/blob/main/plot/CLIC2021.png).
-Both `pyr53` and `PALIC-2` rows were measured with **clang++ 21.1.8** builds; compressed
-sizes are byte-identical to earlier gcc builds, only the timings differ.
-
+All rows of this lab (`pyr53`, `PALIC`, `PALIC-2`, the `fNBLI` fork) were measured with
+**clang++ 21.1.8 `-march=x86-64-v3`** builds in a single session on 2026-12-02 — one row after
+another, so the seconds are comparable. Compressed sizes are byte-identical to earlier gcc and
+`-march=native` builds (verified byte by byte on CLIC 2021); only the timings differ. The bench
+also carries `fNBLI upstream (g++)` and `fNBLI fork (g++)` rows to separate the fork's gain from
+the compiler's; this table keeps only the fastest of the three.
 
 The set the upstream README calls **CLIC2021** (CLIC 2020 professional train,
 `professional_train_2020_p6`, 585 images, 4.09 GB of PPM). Every row verified pixel-exact
-(**585/585** for all 12 codecs).
+(**585/585** in all 16 rows).
 
 `585 files`, `1363.9 Mpx`, `4091.8 MB` of pixels, single thread, `taskset`-pinned, warm cache.
 
 | Codec | Bytes | bpp | vs PNG | vs J2K | enc s | enc MP/s | dec s | dec MP/s | ok/total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| JPEG XL -e7 | 1343487884 | 7.8800 | -29.8% | -8.75% | 712.32 | 1.9 | 141.31 | 9.7 | 585/585 |
-| pyr53 -s -t 0 | 1444615807 | 8.4732 | -24.5% | -1.88% | 9.00 | 151.6 | 7.77 | 175.6 | 585/585 |
-| pyr53 -t 0 | 1451438299 | 8.5132 | -24.2% | -1.42% | 8.65 | 157.6 | 6.61 | 206.4 | 585/585 |
-| pyr53 -t 1024 | 1452934449 | 8.5220 | -24.1% | -1.32% | 8.81 | 154.7 | 7.04 | 193.9 | 585/585 |
-| PALIC-2 .pln | 1471694037 | 8.6320 | -23.1% | -0.04% | 8.65 | 157.7 | 9.28 | 146.9 | 585/585 |
-| OpenJPEG J2K 5/3 | 1472322726 | 8.6357 | -23.1% | +0.00% | 228.90 | 6.0 | 196.67 | 6.9 | 585/585 |
-| HALIC 0.7.2 | 1473482676 | 8.6425 | -23.0% | +0.08% | 7.63 | 178.8 | 15.68 | 87.0 | 585/585 |
-| WebP lossless | 1485361628 | 8.7122 | -22.4% | +0.89% | 563.05 | 2.4 | 257.78 | 5.3 | 585/585 |
-| HALIC 0.7.2 FAST | 1537725512 | 9.0193 | -19.7% | +4.44% | 5.60 | 243.7 | 15.48 | 88.1 | 585/585 |
-| OpenJPH HTJ2K | 1579715893 | 9.2656 | -17.5% | +7.29% | 22.47 | 60.7 | 11.83 | 115.3 | 585/585 |
-| JPEG XL -e1 | 1654046545 | 9.7016 | -13.6% | +12.34% | 5.93 | 230.0 | 23.65 | 57.7 | 585/585 |
-| PNG optipng -o2 | 1914067253 | 11.2267 | +0.0% | +30.00% | 2423.58 | 0.6 | 18.58 | 73.4 | 585/585 |
+| fNBLI 0.4 (lab fork, clang) | 1337587020 | 7.8454 | -30.1% | -9.15% | 15.92 | 85.7 | 15.34 | 88.9 | 585/585 |
+| JPEG XL -e7 | 1343487884 | 7.8800 | -29.8% | -8.75% | 714.06 | 1.9 | 141.54 | 9.6 | 585/585 |
+| pyr53 -s -t 0 | 1444615807 | 8.4732 | -24.5% | -1.88% | 9.45 | 144.4 | 8.25 | 165.4 | 585/585 |
+| pyr53 -t 0 | 1451438299 | 8.5132 | -24.2% | -1.42% | 9.15 | 149.1 | 7.12 | 191.7 | 585/585 |
+| pyr53 -t 1024 | 1452934449 | 8.5220 | -24.1% | -1.32% | 9.45 | 144.3 | 7.45 | 183.1 | 585/585 |
+| PALIC-2 .pln | 1471694037 | 8.6320 | -23.1% | -0.04% | 8.66 | 157.4 | 9.12 | 149.6 | 585/585 |
+| OpenJPEG J2K 5/3 | 1472322726 | 8.6357 | -23.1% | +0.00% | 229.43 | 5.9 | 196.94 | 6.9 | 585/585 |
+| HALIC 0.7.2 | 1473482676 | 8.6425 | -23.0% | +0.08% | 7.69 | 177.5 | 15.52 | 87.9 | 585/585 |
+| WebP lossless | 1485361628 | 8.7122 | -22.4% | +0.89% | 564.92 | 2.4 | 258.04 | 5.3 | 585/585 |
+| PALIC 1.0 | 1504813256 | 8.8262 | -21.4% | +2.21% | 17.67 | 77.2 | 19.46 | 70.1 | 585/585 |
+| HALIC 0.7.2 FAST | 1537725512 | 9.0193 | -19.7% | +4.44% | 5.63 | 242.4 | 15.31 | 89.1 | 585/585 |
+| OpenJPH HTJ2K | 1579715893 | 9.2656 | -17.5% | +7.29% | 22.50 | 60.6 | 11.86 | 115.0 | 585/585 |
+| JPEG XL -e1 | 1654046545 | 9.7016 | -13.6% | +12.34% | 5.93 | 230.1 | 23.70 | 57.5 | 585/585 |
+| PNG optipng -o2 | 1914067253 | 11.2267 | +0.0% | +30.00% | 2422.28 | 0.6 | 18.92 | 72.1 | 585/585 |
 
 `pyr53 -t 0` is **1.42% smaller than OpenJPEG J2K and 24.2% smaller than PNG**, decoding at
-**206 MP/s — 30x the J2K decoder and 2.4x HALIC 0.7.2**. Only `JPEG XL -e7` is smaller
-(-7.4% vs `pyr53`) and it spends 712 s on encode where `pyr53` needs 8.7 s.
+**192 MP/s — 27.8x the J2K decoder and 2.2x HALIC 0.7.2**, while encoding at 149 MP/s. Only two
+rows are smaller: `fNBLI` (-7.9% vs `pyr53`, 15.9 s to encode) and `JPEG XL -e7` (-7.4%,
+714 s — 78x what `pyr53` needs). Against `PALIC-2` the margin is 1.4% of bytes with a 28%
+faster decode.
 
 ## How It Works
 
